@@ -19,6 +19,16 @@ receivers:
           parse_from: attributes.trace_id
         span_id:
           parse_from: attributes.span_id
+  file_log/nginx_errors:
+    include: [/var/log/reverse-proxy/error.log, /var/log/reverse-proxy/error.log.1]
+    start_at: end
+    storage: file_storage
+    max_log_size: 16KiB
+    max_log_size_behavior: truncate
+    operators:
+      - type: regex_parser
+        regex: '^\d{4}/\d{2}/\d{2} \d{2}:\d{2}:\d{2} \[(?P<severity>emerg|alert|crit|error|warn)\] \d+#\d+: (?:\*\d+ )?(?P<event>connect\(\) failed|upstream timed out|OTel export failure:)?'
+        on_error: drop_quiet
   nginx:
     endpoint: http://127.0.0.1:18743/nginx-status
     collection_interval: 15s
@@ -93,6 +103,16 @@ processors:
       - set(resource.attributes["service.name"], "reverse-proxy")
       - set(log.body, "proxy_health")
       - keep_keys(log.attributes, ["observed_at", "nginx", "crowdsec", "collector", "lapi_listener_up", "appsec_listener_up", "certificate", "certificate_seconds_remaining", "certbot_result", "hub_update_result", "crowdsec_journal_status", "crowdsec_warnings", "crowdsec_errors"])
+  transform/nginx_errors:
+    error_mode: propagate
+    log_statements:
+      - keep_keys(resource.attributes, [])
+      - set(resource.attributes["service.name"], "reverse-proxy")
+      - set(log.attributes["event"], "upstream_connection") where log.attributes["event"] == "connect() failed" or log.attributes["event"] == "upstream timed out"
+      - 'set(log.attributes["event"], "trace_export") where log.attributes["event"] == "OTel export failure:"'
+      - set(log.attributes["event"], "other") where log.attributes["event"] == nil or log.attributes["event"] == ""
+      - keep_keys(log.attributes, ["event", "severity"])
+      - set(log.body, "nginx_error")
   batch:
     timeout: 1s
     send_batch_size: 128
@@ -142,6 +162,10 @@ service:
     logs/health:
       receivers: [file_log/health]
       processors: [memory_limiter, transform/health, batch]
+      exporters: [otlp_http/warehouse]
+    logs/nginx_errors:
+      receivers: [file_log/nginx_errors]
+      processors: [memory_limiter, transform/nginx_errors, batch]
       exporters: [otlp_http/warehouse]
     metrics:
       receivers: [nginx, prometheus/crowdsec, host_metrics, span_metrics]

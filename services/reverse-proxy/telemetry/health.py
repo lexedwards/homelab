@@ -1,5 +1,5 @@
 #!/usr/bin/python3
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import json
 import os
 import socket
@@ -68,25 +68,29 @@ def certificate_status(now):
 
 
 def crowdsec_diagnostics(now):
-    since = f"@{int(now.timestamp()) - 65}"
+    timestamp_format = "%Y-%m-%d %H:%M:%S.%f UTC"
+    since = (now - timedelta(seconds=65)).strftime(timestamp_format)
+    until = now.strftime(timestamp_format)
+    query = ["/usr/bin/journalctl", "--quiet", "--no-pager", "--boot", "--output=json"]
     try:
         result = subprocess.run(
-            ["/usr/bin/journalctl", "--quiet", "--no-pager",
+            [*query, "--reverse",
              '--grep=^\\{.*"level":"(warning|error|fatal|panic)"',
-             "--output=json", "--output-fields=MESSAGE", f"--lines={JOURNAL_LIMIT + 1}",
-             f"--since={since}", "_SYSTEMD_UNIT=crowdsec.service"],
+             "--output-fields=MESSAGE", f"--lines={JOURNAL_LIMIT + 1}",
+             f"--since={since}", f"--until={until}", "_SYSTEMD_UNIT=crowdsec.service"],
             capture_output=True, text=True, timeout=3,
         )
     except (OSError, subprocess.SubprocessError, UnicodeError):
         return {"crowdsec_journal_status": "unavailable"}
-    # journalctl --grep exits 1 without output when nothing matches.
-    empty = result.returncode == 1 and not result.stdout and not result.stderr
-    if result.returncode != 0 and not empty:
-        return {"crowdsec_journal_status": "unavailable"}
+    if result.returncode != 0:
+        # Grep returns the same status for no matches and no journal files.
+        empty = result.returncode == 1 and not result.stdout and not result.stderr
+        if not empty or not run(*query, "--lines=1", "--output-fields=PRIORITY"):
+            return {"crowdsec_journal_status": "unavailable"}
     entries = result.stdout.splitlines()
     levels = []
     partial = len(entries) > JOURNAL_LIMIT
-    for entry in entries[-JOURNAL_LIMIT:]:
+    for entry in entries[:JOURNAL_LIMIT]:
         try:
             level = json.loads(json.loads(entry)["MESSAGE"])["level"]
         except (TypeError, ValueError, KeyError, RecursionError):
@@ -106,7 +110,7 @@ def main():
     now = datetime.now(timezone.utc)
     certificate, remaining = certificate_status(now)
     record = {
-        "observed_at": now.isoformat(timespec="seconds"),
+        "observed_at": now.isoformat(timespec="microseconds"),
         "nginx": unit_state("nginx.service", "ActiveState", UNIT_STATES),
         "crowdsec": unit_state("crowdsec.service", "ActiveState", UNIT_STATES),
         "collector": unit_state("reverse-proxy-telemetry.service", "ActiveState", UNIT_STATES),
