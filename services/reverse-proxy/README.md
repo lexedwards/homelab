@@ -146,8 +146,9 @@ neither the mount nor other services' access policies.
 
 1. Prepare `access/terraform.tfvars` from the example. Run `make -C access init`
    and `make -C access validate`. With separate authorization, inject the
-   OpenBao administrative credential through `VAULT_TOKEN` and plan and apply
-   through this root from canonical `main`.
+   OpenBao administrative credential through the exported `VAULT_TOKEN`.
+   Use `make -C access plan` and `make -C access apply` from canonical `main`;
+   these refuse to run without the token rather than using a token cache.
 2. Use the protected `tofu output -json value_enrollment` contract and the
    [bounded value writer] to enroll the dedicated RustFS reader's
    `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` fields. This does not grant
@@ -163,14 +164,19 @@ neither the mount nor other services' access policies.
    For example, set `BAO_ADDR` and inject `BAO_TOKEN` privately, then run:
 
    ```bash
-   set -o pipefail
-   bao write -format=json -wrap-ttl=120s -f \
-     'auth/<approle-mount>/role/reverse-proxy-routes/secret-id' |
-     jq -er '.wrap_info.token' |
-     ssh -T -o BatchMode=yes -o StrictHostKeyChecking=yes -o ForwardAgent=no \
-       -o 'UserKnownHostsFile=<verified-known-hosts-file>' \
-       -o GlobalKnownHostsFile=/dev/null \
-       '<operator>@<proxy-management-host>' 'sudo -n reverse-proxy-reader enroll'
+   (
+     set -euo pipefail
+     : "${BAO_ADDR:?Supply the verified OpenBao origin}"
+     : "${BAO_TOKEN:?Supply the scoped reader issuer token}"
+     export BAO_ADDR BAO_TOKEN
+     bao write -format=json -wrap-ttl=120s -f \
+       'auth/<approle-mount>/role/reverse-proxy-routes/secret-id' |
+       jq -er '.wrap_info.token' |
+       ssh -T -o BatchMode=yes -o StrictHostKeyChecking=yes -o ForwardAgent=no \
+         -o 'UserKnownHostsFile=<verified-known-hosts-file>' \
+         -o GlobalKnownHostsFile=/dev/null \
+         '<operator>@<proxy-management-host>' 'sudo -n reverse-proxy-reader enroll'
+   )
    ```
 
    The guest verifies the wrapper's issuer path, unwraps it once, verifies
