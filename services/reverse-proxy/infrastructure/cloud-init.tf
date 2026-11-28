@@ -1,6 +1,9 @@
 locals {
   nginx_version = "1.30.8-1~trixie"
   bootstrap_files = {
+    "/etc/default/nginx" = {
+      mode = "0644", source = "config/nginx.defaults"
+    }
     "/etc/reverse-proxy/nginx.conf" = {
       mode = "0644", source = "config/nginx.conf"
     }

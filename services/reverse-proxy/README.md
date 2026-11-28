@@ -25,9 +25,12 @@ This root does not change the firewall or DNS. It creates no public ingress.
    an inactive Nginx service before enrollment is expected.
 
 The VM uses the signed Nginx stable APT repository and the version qualified
-for later Lua and OpenTelemetry integration. Review package and module
-compatibility together before changing the pin. Do not run cloud-init again
-on an initialized guest to change this pin, a route, or a credential.
+for later Lua and OpenTelemetry integration. The systemd unit and package
+helper use the managed TLS config, not the package's default site. Review
+package and module compatibility together before changing the pin. Stop
+Nginx for a planned package upgrade; do not let the package's legacy helper
+replace the running master. Do not run cloud-init again on an initialized
+guest to change this pin, a route, or a credential.
 
 ## Enroll and Verify Wildcard TLS
 
