@@ -121,9 +121,9 @@ Export `tofu output -json publishers` and `tofu output -json reader` from
 `bootstrap/` into protected files. Use the RustFS operator interface to
 issue separate credentials with the exact exported policies, not the
 administrator's inherited policy. Confirm that anonymous reads, cross-key
-writes and publisher deletions are denied. The proxy must receive the reader
-credential through its own OpenBao enrollment before enabling route
-activation. No administrative credential belongs on the proxy.
+writes and publisher deletions are denied. The proxy uses its own OpenBao
+enrollment to retrieve the reader credential. No administrative credential
+belongs on the proxy.
 
 ## Publication and Retention
 
@@ -138,6 +138,49 @@ available for rollback and VM recovery. Do not delete or replace the bucket
 or disable versioning as part of routine maintenance. Keep approved version
 selections off the VM.
 
+## Enroll the RustFS Reader
+
+The `access/` root declares an AppRole that can read one KV-v2 record and
+revoke its own short-lived session. OpenBao owns the mount. The proxy owns
+neither the mount nor other services' access policies.
+
+1. Prepare `access/terraform.tfvars` from the example. Run `make -C access init`
+   and `make -C access validate`. With separate authorization, inject the
+   OpenBao administrative credential through `VAULT_TOKEN` and plan and apply
+   through this root from canonical `main`.
+2. Use the protected `tofu output -json value_enrollment` contract and the
+   [bounded value writer] to enroll the dedicated RustFS reader's
+   `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` fields. This does not grant
+   publisher or bucket administration rights. No secret value enters
+   OpenTofu.
+3. Use verified, key-only SSH to install `tofu output -json reader` on the
+   guest as `/etc/reverse-proxy/openbao.json`, owned by root with mode `0600`.
+   Verify the guest trusts the published OpenBao HTTPS endpoint. Keep this
+   path independent of the reverse proxy.
+4. From the workstation, with the scoped `reader_issuer_policy`, request
+   one response-wrapped SecretID and feed only the wrapping token to
+   `sudo -n reverse-proxy-reader enroll` over the verified SSH session.
+   For example, set `BAO_ADDR` and inject `BAO_TOKEN` privately, then run:
+
+   ```bash
+   set -o pipefail
+   bao write -format=json -wrap-ttl=120s -f \
+     'auth/<approle-mount>/role/reverse-proxy-routes/secret-id' |
+     jq -er '.wrap_info.token' |
+     ssh -T -o BatchMode=yes -o StrictHostKeyChecking=yes -o ForwardAgent=no \
+       -o 'UserKnownHostsFile=<verified-known-hosts-file>' \
+       -o GlobalKnownHostsFile=/dev/null \
+       '<operator>@<proxy-management-host>' 'sudo -n reverse-proxy-reader enroll'
+   ```
+
+   The guest verifies the wrapper's issuer path, unwraps it once, verifies
+   it can retrieve the reader value, and saves a root-only identity. If
+   enrollment fails after unwrap, inspect privately and revoke the unused
+   SecretID before requesting another. The command never overwrites an
+   existing identity. Revoke and replace an identity through a separately
+   reviewed rotation; changing a RustFS value alone does not require
+   re-enrollment.
+
 ## Activate a Route Release
 
 Activation updates the running Nginx configuration. It does not apply the
@@ -148,29 +191,25 @@ synthetic routes until CrowdSec and the approved failure policy are enabled.
    `endpoint`, `bucket`, and `region` from the proxy bootstrap `reader`
    output. Trust the storage endpoint's issuer through the guest's CA store.
    Do not put credentials in this file.
-2. For initial isolated qualification, stage the dedicated RustFS **reader**
-   credential as an AWS `[default]` shared credentials file at
-   `/run/reverse-proxy/s3.credentials`. The directory and file must be
-   root-owned and private. This is temporary, not the OpenBao enrollment
-   procedure. Never supply the publisher or administrator credential.
-3. Inspect the route declarations and record the exact `release` output
+2. Inspect the route declarations and record the exact `release` output
    from each service you intend to include. Build a protected JSON file with
    a single `objects` array containing those output objects. Each object
    has `object_key`, `version_id`, and `expected_sha256`. The list replaces
    the **entire current set**, not just the entries that changed.
-4. On the guest, activate the approved selection:
+3. On the guest, activate the approved selection:
 
    ```bash
    sudo reverse-proxy-activate '<approved-release-file>'
    ```
 
-   The command fetches the selected versions and confirms their SHA-256,
-   rejects conflicting hostnames, and validates the full candidate with
-   Nginx before changing the live selection. It then reloads, verifies that
-   the new config is serving, and probes each route. A failed post-reload
-   check restores the previous selection and verifies its reload. Remove
-   manually staged credentials after qualification.
-5. Verify the new hostname from an approved client before publishing its
+   The command retrieves the version-only reader credential from OpenBao
+   on demand and uses a private temporary file under `/run`. It fetches
+   the selected versions, confirms their SHA-256, rejects conflicting
+   hostnames, and validates the full candidate before changing the live
+   selection. It then reloads, checks the new config is serving, and probes
+   each route. A failed post-reload check restores the previous selection
+   and verifies its reload.
+4. Verify the new hostname from an approved client before publishing its
    service-owned DNS alias. A release marker proves the Nginx config loaded;
    it does not replace client acceptance.
 
@@ -183,11 +222,12 @@ approve arbitrary backend origins or put tokens in probes. No route accepts
 raw Nginx directives or overrides shared policy in this format. An explicit
 `{"withdrawn":true}` declaration omits that site from the selected release.
 
-Keep the prior approved selection for recovery. If RustFS is unavailable,
-the VM continues serving its local release. A failure to confirm rollback
-requires operator intervention. After a VM loss or abrupt interruption,
+Keep the prior approved selection for recovery. If RustFS or OpenBao is
+unavailable, the VM continues serving its local release. A failure to confirm
+rollback requires operator intervention. After a VM loss or abrupt interruption,
 inspect the selected release before serving traffic and reapply a reviewed
 selection as needed.
 
 [ownership decision]: ../../docs/adrs/018-proxy-route-publication.md
 [route publisher module]: ../../modules/reverse-proxy-route/README.md
+[bounded value writer]: ../../modules/openbao-deployment-access/README.md

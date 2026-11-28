@@ -16,6 +16,9 @@ locals {
     "/usr/local/sbin/reverse-proxy-activate" = {
       mode = "0755", source = "scripts/activate-routes.py"
     }
+    "/usr/local/sbin/reverse-proxy-reader" = {
+      mode = "0755", source = "scripts/route-reader.py"
+    }
     "/etc/systemd/system/reverse-proxy-certificate-expiry.service" = {
       mode = "0644", source = "config/certificate-expiry.service"
     }
