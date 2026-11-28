@@ -1,8 +1,95 @@
 # Reverse Proxy
 
-The managed reverse proxy will serve private HTTPS routes. The bootstrap root
-defines route storage, not the proxy VM or live routes. Services publish their
-own declarations; publishing does not activate them. See the [ownership decision].
+The managed reverse proxy will serve private HTTPS routes. `bootstrap/` owns
+versioned route storage. `infrastructure/` owns the Nginx VM and certificate
+bootstrap. Services publish their own declarations; publishing does not
+activate them. See the [ownership decision].
+
+## Provision the VM
+
+Confirm the reviewed Debian 13 amd64 template, target node capacity, bridge,
+datastores, unique VM ID, DHCP reservation, and firewall paths privately.
+Allow only the approved management, private HTTPS, and dependency paths.
+This root does not change the firewall or DNS. It creates no public ingress.
+
+1. Copy `infrastructure/terraform.tfvars.example` to the ignored
+   `infrastructure/terraform.tfvars` and supply the approved inputs.
+2. Run `make -C infrastructure init` and `make -C infrastructure validate`
+   from this directory.
+3. For a separately authorised deployment from canonical `main`, supply the
+   provider's `PROXMOX_VE_API_TOKEN` and `PROXMOX_VE_SSH_PRIVATE_KEY` outside
+   the configuration. Run `make -C infrastructure plan`, review the saved
+   plan, then apply that unchanged plan with `make -C infrastructure apply`.
+4. Verify `cloud-init status --wait`, the reserved address, and key-only SSH
+   over the approved management path. Nginx waits for a managed certificate;
+   an inactive Nginx service before enrollment is expected.
+
+The VM uses the signed Nginx stable APT repository and the version qualified
+for later Lua and OpenTelemetry integration. Review package and module
+compatibility together before changing the pin. Do not run cloud-init again
+on an initialized guest to change this pin, a route, or a credential.
+
+## Enroll and Verify Wildcard TLS
+
+Use verified SSH. Keep the Certbot state, account key, certificate
+generations, and Cloudflare credential under protected custody. No private
+key or token belongs in this repository, OpenTofu state, cloud-init, or
+shell arguments.
+
+1. Supply one approved wildcard in the root-owned
+   `/etc/reverse-proxy/tls/wildcard` file. Create the directory with mode
+   `0700` and the file with mode `0600`. The wildcard covers one DNS label
+   below its suffix, not the apex or deeper names. Reserve the first label
+   `reverse-proxy-health` for this proxy's TLS probe.
+2. Enroll a least-privilege Cloudflare DNS token for the approved zone in
+   `/etc/reverse-proxy/tls/cloudflare.ini` with mode `0600`. Its single
+   setting is `dns_cloudflare_api_token = <token>`. The token needs DNS
+   edit for the zone and the plugin's required zone discovery access.
+3. After separate approval for external DNS challenge writes, issue the
+   certificate from the guest:
+
+   ```bash
+   sudo certbot certonly --non-interactive --agree-tos \
+     --email '<operator-email>' --cert-name reverse-proxy \
+     --dns-cloudflare \
+     --dns-cloudflare-credentials /etc/reverse-proxy/tls/cloudflare.ini \
+     --deploy-hook /usr/local/lib/reverse-proxy/deploy-certificate.sh \
+     -d '<approved-wildcard>'
+   ```
+
+4. Start Nginx and enable Certbot renewal under the approved deployment:
+
+   ```bash
+   sudo systemctl start nginx.service
+   sudo systemctl enable --now certbot.timer
+   ```
+
+5. From an approved client, request the reserved probe hostname using a
+   controlled address override before changing any DNS records:
+
+   ```bash
+   curl --fail --resolve '<probe-host>:<https-port>:<proxy-address>' \
+     --output /dev/null --write-out '%{http_code}\n' 'https://<probe-host>/'
+   ```
+
+   Expect trusted TLS and HTTP `204`. An unconfigured SNI name is rejected.
+   This proves the probe, not a migrated application route.
+
+On renewal, the hook verifies the chain, wildcard scope, and key pairing.
+It tests the staged Nginx config before changing the certificate link. For
+an active service it reloads and checks the certificate served by the probe.
+If that check fails, the hook restores the previous link and reloads it.
+The hook never starts an inactive Nginx service.
+
+The daily `reverse-proxy-certificate-expiry.timer` checks that the installed
+certificate has more than fourteen days left. Review its unit and Certbot logs
+for failures. Run an authorised Certbot renewal dry run with deploy hooks to
+test staging DNS authentication and hook execution. This uses the current
+production certificate, so it does not prove a changed production leaf.
+Verify a separate approved renewal changes the served leaf and preserves the
+Nginx master process. Retain the previous generation for rollback and the
+account state for replacement. Do not delete a generation while a live or
+rollback config references it.
 
 ## Route Storage
 
@@ -31,9 +118,9 @@ Export `tofu output -json publishers` and `tofu output -json reader` from
 `bootstrap/` into protected files. Use the RustFS operator interface to
 issue separate credentials with the exact exported policies, not the
 administrator's inherited policy. Confirm that anonymous reads, cross-key
-writes and publisher deletions are denied. The future VM receives the
-reader credential through its own OpenBao enrollment; no administrative
-credential belongs on the proxy.
+writes and publisher deletions are denied. The proxy must receive the reader
+credential through its own OpenBao enrollment before enabling route
+activation. No administrative credential belongs on the proxy.
 
 ## Publication and Retention
 
