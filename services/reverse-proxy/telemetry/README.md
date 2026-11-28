@@ -53,10 +53,13 @@ traffic.
 The collector exports correlated traces and structured access logs.
 It replaces raw log bodies and keeps only route, status, duration, and
 security outcome fields. The trace and span IDs are carried as correlation
-fields. Nginx writes a dedicated, group-readable access log under
-`/var/log/reverse-proxy`; its rotation preserves that group. Do not grant
-the collector access to the raw CrowdSec acquisition log or add request
-paths, query strings, or headers to Warehouse telemetry.
+fields. Nginx writes dedicated access and error logs under
+`/var/log/reverse-proxy`; their rotation preserves access for the
+telemetry group only. The error pipeline exports a severity and a bounded
+event class, not the original message. Review original diagnostic details
+on the guest over verified SSH. Do not grant the collector access to the
+raw CrowdSec acquisition log or add request paths, query strings, or
+headers to Warehouse telemetry.
 
 Nginx connection and request metrics come from its loopback status
 listener. The collector derives counts and latency by route, status,
