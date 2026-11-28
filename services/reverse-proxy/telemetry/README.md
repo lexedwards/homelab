@@ -45,13 +45,21 @@ traffic.
 
 ## Data and Failure Behavior
 
-This slice exports correlated traces and structured access logs.
+The collector exports correlated traces and structured access logs.
 It replaces raw log bodies and keeps only route, status, duration, and
 security outcome fields. The trace and span IDs are carried as correlation
 fields. Nginx writes a dedicated, group-readable access log under
 `/var/log/reverse-proxy`; its rotation preserves that group. Do not grant
 the collector access to the raw CrowdSec acquisition log or add request
 paths, query strings, or headers to Warehouse telemetry.
+
+Nginx connection and request metrics come from its loopback status
+listener. The collector derives counts and latency by route, status,
+and security outcome from sanitized spans. It uses cumulative metrics
+for the Warehouse and bounds the number of tracked combinations.
+CrowdSec metrics include parser activity, AppSec requests and blocks,
+and LAPI bouncer requests and decision responses. They do not imply
+native security traces. The host metrics report CPU, memory, and load.
 
 The exporter uses an in-memory queue with bounded retry. A prolonged
 outage or collector restart can lose queued telemetry. Nginx does not wait
