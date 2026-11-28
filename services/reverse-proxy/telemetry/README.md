@@ -80,6 +80,14 @@ The sampler distinguishes an in-progress run from success, and reports
 failures even if the main command did not start. It exports neither
 journal text nor certificate contents.
 
+For CrowdSec diagnostics, the sampler reads the engine's JSON journal and
+reports warning and error counts over the preceding 65 seconds. It checks
+at most 128 matching entries and reports partial or unavailable samples.
+Counts are snapshots, not counters or event receipts. For existing guests,
+install the reviewed CrowdSec configuration and reload the engine in an
+approved window to enable JSON logging. Use the proxy access log outcomes
+for per-request enforcement, and the guest journal for raw engine detail.
+
 The exporter uses an in-memory queue with bounded retry. A prolonged
 outage or collector restart can lose queued telemetry. Nginx does not wait
 for export. The file receiver saves read positions in
