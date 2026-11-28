@@ -35,6 +35,8 @@ configuration over a public or untrusted network.
 4. Run `systemctl daemon-reload` and
    `systemctl enable --now reverse-proxy-telemetry.service`. The unit
    validates its configuration as the telemetry user before it starts.
+   On an existing guest with an active collector, restart the service to
+   load the updated pipeline: `systemctl restart reverse-proxy-telemetry.service`.
    Check the service journal for the loopback gRPC listener before
    activating traced routes, then verify the signals at the Warehouse.
 5. Enable the health sampler with
@@ -69,7 +71,9 @@ local LAPI and AppSec listener availability, certificate time remaining,
 and the last systemd results for Certbot and Hub maintenance. A listening
 port does not prove authenticated decisions. A successful Certbot unit is
 not proof that a new leaf was served; verify renewal from a client.
-The sampler exports neither journal text nor certificate contents.
+The sampler distinguishes an in-progress run from success, and reports
+failures even if the main command did not start. It exports neither
+journal text nor certificate contents.
 
 The exporter uses an in-memory queue with bounded retry. A prolonged
 outage or collector restart can lose queued telemetry. Nginx does not wait

@@ -26,12 +26,23 @@ def unit_state(name, property_name, allowed):
 
 
 def unit_result(name):
-    started = run("/usr/bin/systemctl", "show", "--property", "ExecMainStartTimestampMonotonic", "--value", name)
-    if started == "0":
-        return "not_run"
-    if not started.isdecimal():
+    output = run(
+        "/usr/bin/systemctl", "show", "--property=LoadState,ActiveState,Result,ExecMainExitTimestampMonotonic", name
+    )
+    props = dict(line.split("=", 1) for line in output.splitlines() if "=" in line)
+    if props.get("LoadState") != "loaded":
         return "unknown"
-    return unit_state(name, "Result", UNIT_RESULTS)
+    if props.get("ActiveState") in {"activating", "deactivating", "reloading", "refreshing"}:
+        return "running"
+    result = props.get("Result")
+    if result not in UNIT_RESULTS:
+        return "unknown"
+    if result != "success":
+        return result
+    exited = props.get("ExecMainExitTimestampMonotonic", "")
+    if not exited.isdecimal():
+        return "unknown"
+    return "success" if int(exited) > 0 else "not_run"
 
 
 def listener_up(port):
