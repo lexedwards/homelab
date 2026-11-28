@@ -1,0 +1,62 @@
+# Reverse Proxy Collector
+
+The proxy collector forwards Nginx signals to the Observability Warehouse.
+It accepts trace input on loopback and sends OTLP/HTTP to the approved
+private Alloy receiver. The operator approved plaintext on this path.
+Restrict it to the intended sender and destination. Do not use this
+configuration over a public or untrusted network.
+
+## Install and Start
+
+1. On an approved Debian 13 amd64 proxy, install the matching Nginx OTel
+   module from the signed Nginx repository. The VM bootstrap pins the Nginx
+   and module versions together. On an existing guest, install the
+   matching package and the reviewed files at their `cloud-init.tf` paths.
+   Include the `logrotate` package. Do not rerun cloud-init. Run
+   `systemd-sysusers /etc/sysusers.d/reverse-proxy-telemetry.conf` and
+   `systemd-tmpfiles --create /etc/tmpfiles.d/reverse-proxy-telemetry.conf`
+   before validating or reloading Nginx.
+2. Verify the [Collector Contrib release archive] before extracting
+   `otelcol-contrib`. This check expects version `0.166.0`:
+
+   ```bash
+   sha256sum -c <<'EOF'
+   928cb39c115d428c53211818b7e33cd8b26810b8896dc74e0bd13b8d1457c391  otelcol-contrib_0.166.0_linux_amd64.tar.gz
+   EOF
+   ```
+
+   Install the verified executable at `/usr/local/bin/otelcol-contrib`,
+   root-owned with mode `0755`.
+3. In the root-owned `0600` file
+   `/etc/reverse-proxy/telemetry/warehouse.env`, set
+   `WAREHOUSE_OTLP_AUTHORITY=<collector-host>:<otlp-http-port>` to the
+   approved private collector endpoint. Do not include a scheme, path,
+   credentials, or query string.
+4. Run `systemctl daemon-reload` and
+   `systemctl enable --now reverse-proxy-telemetry.service`. The unit
+   validates its configuration as the telemetry user before it starts.
+   Check the service journal for the loopback gRPC listener before
+   activating traced routes, then verify the signals at the Warehouse.
+
+Nginx enables tracing on generated application routes. If a route was
+already active, reactivate its approved release to pick up the new route
+directives. The collector does not need to be available for Nginx to serve
+traffic.
+
+## Data and Failure Behavior
+
+This slice exports correlated traces and structured access logs.
+It replaces raw log bodies and keeps only route, status, duration, and
+security outcome fields. The trace and span IDs are carried as correlation
+fields. Nginx writes a dedicated, group-readable access log under
+`/var/log/reverse-proxy`; its rotation preserves that group. Do not grant
+the collector access to the raw CrowdSec acquisition log or add request
+paths, query strings, or headers to Warehouse telemetry.
+
+The exporter uses an in-memory queue with bounded retry. A prolonged
+outage or collector restart can lose queued telemetry. Nginx does not wait
+for export. The file receiver saves read positions in
+`/var/lib/reverse-proxy-telemetry` and starts at the end of the log without
+a saved position. A read position is not a receipt from the Warehouse.
+
+[Collector Contrib release archive]: https://github.com/open-telemetry/opentelemetry-collector-releases/releases/download/v0.166.0/otelcol-contrib_0.166.0_linux_amd64.tar.gz

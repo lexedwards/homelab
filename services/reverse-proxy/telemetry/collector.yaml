@@ -1,0 +1,84 @@
+receivers:
+  otlp:
+    protocols:
+      grpc:
+        endpoint: 127.0.0.1:4317
+  file_log/access:
+    include: [/var/log/reverse-proxy/access.json, /var/log/reverse-proxy/access.json.1]
+    start_at: end
+    storage: file_storage
+    max_log_size: 16KiB
+    max_log_size_behavior: truncate
+    operators:
+      - type: json_parser
+        parse_ints: true
+        on_error: drop_quiet
+      - type: trace_parser
+        if: 'attributes.trace_id matches "^[0-9a-f]{32}$" and attributes.span_id matches "^[0-9a-f]{16}$"'
+        trace_id:
+          parse_from: attributes.trace_id
+        span_id:
+          parse_from: attributes.span_id
+
+processors:
+  memory_limiter:
+    check_interval: 1s
+    limit_mib: 128
+    spike_limit_mib: 32
+  filter/trace_events:
+    error_mode: propagate
+    traces:
+      spanevent:
+        - "true"
+  transform/trace:
+    error_mode: propagate
+    trace_statements:
+      - keep_keys(resource.attributes, [])
+      - set(resource.attributes["service.name"], "reverse-proxy")
+      - keep_keys(scope.attributes, [])
+      - set(span.name, "proxy.request")
+      - set(span.trace_state, "")
+      - set(span.status.message, "")
+      - keep_keys(span.attributes, ["http.status_code", "http.response.status_code", "proxy.site", "proxy.security_outcome"])
+  transform/access:
+    error_mode: propagate
+    log_statements:
+      - keep_keys(resource.attributes, [])
+      - set(resource.attributes["service.name"], "reverse-proxy")
+      - keep_keys(scope.attributes, [])
+      - set(log.body, "proxy_access")
+      - keep_keys(log.attributes, ["site", "status", "duration_seconds", "security_outcome"])
+  batch:
+    timeout: 1s
+    send_batch_size: 128
+    send_batch_max_size: 256
+
+exporters:
+  otlp_http/warehouse:
+    endpoint: http://${env:WAREHOUSE_OTLP_AUTHORITY}
+    timeout: 5s
+    sending_queue:
+      enabled: true
+      num_consumers: 1
+      queue_size: 64
+    retry_on_failure:
+      enabled: true
+      initial_interval: 1s
+      max_interval: 15s
+      max_elapsed_time: 2m
+
+extensions:
+  file_storage:
+    directory: /var/lib/reverse-proxy-telemetry
+
+service:
+  extensions: [file_storage]
+  pipelines:
+    traces:
+      receivers: [otlp]
+      processors: [memory_limiter, filter/trace_events, transform/trace, batch]
+      exporters: [otlp_http/warehouse]
+    logs/access:
+      receivers: [file_log/access]
+      processors: [memory_limiter, transform/access, batch]
+      exporters: [otlp_http/warehouse]

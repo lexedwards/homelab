@@ -1,0 +1,29 @@
+[Unit]
+Description=Reverse proxy telemetry collector
+After=network.target
+ConditionFileIsExecutable=/usr/local/bin/otelcol-contrib
+ConditionFileNotEmpty=/etc/reverse-proxy/telemetry/warehouse.env
+
+[Service]
+Type=exec
+User=reverse-proxy-telemetry
+Group=reverse-proxy-telemetry
+EnvironmentFile=/etc/reverse-proxy/telemetry/warehouse.env
+ExecStartPre=/usr/local/bin/otelcol-contrib validate --config=/etc/reverse-proxy/telemetry/collector.yaml
+ExecStart=/usr/local/bin/otelcol-contrib --config=/etc/reverse-proxy/telemetry/collector.yaml
+Restart=on-failure
+RestartSec=5s
+UMask=0077
+StateDirectory=reverse-proxy-telemetry
+StateDirectoryMode=0700
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+NoNewPrivileges=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+CapabilityBoundingSet=
+MemoryMax=256M
+
+[Install]
+WantedBy=multi-user.target

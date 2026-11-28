@@ -162,6 +162,12 @@ backend. The access log distinguishes `ip_ban`, `appsec_block`,
 `lapi_unavailable`, and `appsec_unavailable` from application errors.
 Test the policy on both HTTP/1.1 and HTTP/2 before migrating traffic.
 
+## Telemetry
+
+Use the [telemetry collector] runbook to forward trace and access log
+signals to the private Observability Warehouse. Local receipt alone does
+not establish Warehouse acceptance.
+
 ## Route Storage
 
 The `bootstrap/` root owns a dedicated versioned RustFS bucket and exports
@@ -311,3 +317,4 @@ selection as needed.
 [bounded value writer]: ../../modules/openbao-deployment-access/README.md
 [CrowdSec engine and Hub runbook]: packages/crowdsec/README.md
 [Nginx Lua package]: packages/nginx-lua/README.md
+[telemetry collector]: telemetry/README.md
