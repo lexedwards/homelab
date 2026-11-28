@@ -97,7 +97,70 @@ rollback config references it.
 ## CrowdSec
 
 Use the [CrowdSec engine and Hub runbook] to install and enroll the local
-engine after TLS is ready. This does not activate Nginx enforcement.
+engine after TLS is ready. Then install the matching [Nginx Lua package]
+and enroll the bouncer before activating any application route. Use verified
+SSH and keep the management path independent of the proxy.
+
+1. On an existing guest, install the reviewed Nginx configuration and
+   security files at the paths declared in `infrastructure/cloud-init.tf`.
+   Do not replay cloud-init. Use an approved maintenance window to bring the
+   engine, bouncer package and Nginx configuration to the same revision.
+2. Once the local engine is running, enroll one bouncer from a root Bash
+   shell. This command refuses to replace an existing identity:
+
+   ```bash
+   (
+     set +x
+     set -euo pipefail
+     umask 077
+     cd /etc/reverse-proxy/security/available
+     test ! -e bouncer.conf.local && test ! -L bouncer.conf.local
+     key="$(cscli bouncers add reverse-proxy-nginx -o raw)"
+     [[ $key =~ ^[a-zA-Z0-9+/]{43}$ ]]
+     ( set -o noclobber; printf 'API_KEY=%s\n' "$key" > bouncer.conf.local )
+     unset key
+     touch enrolled.conf
+   )
+   ```
+
+   Keep `bouncer.conf.local` root-only. Preserve it with the matching
+   CrowdSec database. If enrollment fails after registration, inspect the
+   bouncer record and file privately before retrying. Do not overwrite an
+   existing identity or publish the bouncer key.
+3. Select the policy and reload Nginx while holding the configuration lock.
+   Do this before activating the first application route:
+
+   ```bash
+   (
+     set -euo pipefail
+     umask 077
+     flock -x 9
+     cd /etc/reverse-proxy/security
+     ln -sT available active
+     if ! nginx -t -c /etc/reverse-proxy/nginx.conf ||
+        ! systemctl reload nginx.service; then
+       unlink active
+       exit 1
+     fi
+   ) 9>/run/lock/reverse-proxy-config.lock
+   ```
+
+   Check the Nginx journal and test the reserved HTTPS probe before
+   activating any route. A valid configuration test does not prove that
+   an Nginx worker can reach AppSec or LAPI. If protected routes already
+   exist, do not remove the active policy as a recovery shortcut: keep
+   traffic on the last verified protected release or reverse the cutover.
+
+Every activated route inherits the shared policy and its 1 MiB request
+limit. A route cannot load without the enrollment marker and access hook,
+and cannot proxy if the inspection handler was not initialized. Nginx
+rejects larger bodies with `413`. It uses the connection
+address for IP decisions, not a client-supplied forwarded header. An IP
+ban or AppSec block returns `403`. A protected request without a usable
+IP decision or AppSec verdict returns `503` and does not reach the
+backend. The access log distinguishes `ip_ban`, `appsec_block`,
+`lapi_unavailable`, and `appsec_unavailable` from application errors.
+Test the policy on both HTTP/1.1 and HTTP/2 before migrating traffic.
 
 ## Route Storage
 
@@ -195,8 +258,8 @@ neither the mount nor other services' access policies.
 ## Activate a Route Release
 
 Activation updates the running Nginx configuration. It does not apply the
-VM root, rerun cloud-init, issue a certificate, or change DNS. Qualify only
-synthetic routes until CrowdSec and the approved failure policy are enabled.
+VM root, rerun cloud-init, issue a certificate, or change DNS. Enable and
+qualify CrowdSec before migrating production traffic.
 
 1. Keep a root-owned, private `/etc/reverse-proxy/storage.json` with
    `endpoint`, `bucket`, and `region` from the proxy bootstrap `reader`
@@ -228,10 +291,14 @@ The initial declaration format supports `hostname` (one label below the
 installed wildcard), `backend` (an approved HTTP or HTTPS origin), and
 optional `probe_path` and `probe_status`. The default probe is a GET to `/`
 expecting HTTP `200`. Use a simple path and a success or redirect status.
-HTTPS backends require a certificate DNS name and a trusted chain. Never
-approve arbitrary backend origins or put tokens in probes. No route accepts
-raw Nginx directives or overrides shared policy in this format. An explicit
-`{"withdrawn":true}` declaration omits that site from the selected release.
+The proxy terminates client HTTPS with the wildcard certificate. An
+approved private application backend can use HTTP; that leg is not
+encrypted. Restrict it to the intended proxy-to-backend network path.
+HTTPS backends require a certificate DNS name and a trusted chain.
+Never approve arbitrary backend origins or put tokens in probes. No route
+accepts raw Nginx directives or overrides shared policy in this format.
+An explicit `{"withdrawn":true}` declaration omits that site from the
+selected release.
 
 Keep the prior approved selection for recovery. If RustFS or OpenBao is
 unavailable, the VM continues serving its local release. A failure to confirm
@@ -243,3 +310,4 @@ selection as needed.
 [route publisher module]: ../../modules/reverse-proxy-route/README.md
 [bounded value writer]: ../../modules/openbao-deployment-access/README.md
 [CrowdSec engine and Hub runbook]: packages/crowdsec/README.md
+[Nginx Lua package]: packages/nginx-lua/README.md

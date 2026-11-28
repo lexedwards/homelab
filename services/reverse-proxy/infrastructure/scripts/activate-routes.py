@@ -180,6 +180,7 @@ def render(site):
     server_name {site.hostname};
     if ($ssl_server_name != $server_name) {{ return 421; }}
     location / {{
+        include /etc/reverse-proxy/security/active/route.conf;
         proxy_http_version 1.1;
         proxy_set_header Host $server_name;
         proxy_set_header X-Forwarded-Host $server_name;
