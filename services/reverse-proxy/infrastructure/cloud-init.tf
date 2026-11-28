@@ -34,6 +34,9 @@ locals {
     "/etc/reverse-proxy/security/available/route.conf" = {
       mode = "0644", source = "config/security/route.conf"
     }
+    "/etc/reverse-proxy/security/available/inspect.conf" = {
+      mode = "0644", source = "config/security/inspect.conf"
+    }
     "/etc/reverse-proxy/security/available/inspect.lua" = {
       mode = "0644", source = "config/security/inspect.lua"
     }

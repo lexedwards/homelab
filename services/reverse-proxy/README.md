@@ -152,7 +152,9 @@ SSH and keep the management path independent of the proxy.
    traffic on the last verified protected release or reverse the cutover.
 
 Every activated route inherits the shared policy and its 1 MiB request
-limit. Nginx rejects larger bodies with `413`. It uses the connection
+limit. A route cannot load without the enrollment marker and access hook,
+and cannot proxy if the inspection handler was not initialized. Nginx
+rejects larger bodies with `413`. It uses the connection
 address for IP decisions, not a client-supplied forwarded header. An IP
 ban or AppSec block returns `403`. A protected request without a usable
 IP decision or AppSec verdict returns `503` and does not reach the
@@ -289,10 +291,14 @@ The initial declaration format supports `hostname` (one label below the
 installed wildcard), `backend` (an approved HTTP or HTTPS origin), and
 optional `probe_path` and `probe_status`. The default probe is a GET to `/`
 expecting HTTP `200`. Use a simple path and a success or redirect status.
-HTTPS backends require a certificate DNS name and a trusted chain. Never
-approve arbitrary backend origins or put tokens in probes. No route accepts
-raw Nginx directives or overrides shared policy in this format. An explicit
-`{"withdrawn":true}` declaration omits that site from the selected release.
+The proxy terminates client HTTPS with the wildcard certificate. An
+approved private application backend can use HTTP; that leg is not
+encrypted. Restrict it to the intended proxy-to-backend network path.
+HTTPS backends require a certificate DNS name and a trusted chain.
+Never approve arbitrary backend origins or put tokens in probes. No route
+accepts raw Nginx directives or overrides shared policy in this format.
+An explicit `{"withdrawn":true}` declaration omits that site from the
+selected release.
 
 Keep the prior approved selection for recovery. If RustFS or OpenBao is
 unavailable, the VM continues serving its local release. A failure to confirm
