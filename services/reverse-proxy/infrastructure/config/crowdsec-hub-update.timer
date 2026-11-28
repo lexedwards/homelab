@@ -1,0 +1,10 @@
+[Unit]
+Description=Daily reverse proxy CrowdSec Hub updates
+
+[Timer]
+OnCalendar=daily
+RandomizedDelaySec=30m
+Persistent=true
+
+[Install]
+WantedBy=timers.target

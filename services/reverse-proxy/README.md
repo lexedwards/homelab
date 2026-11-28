@@ -94,6 +94,11 @@ Nginx master process. Retain the previous generation for rollback and the
 account state for replacement. Do not delete a generation while a live or
 rollback config references it.
 
+## CrowdSec
+
+Use the [CrowdSec engine and Hub runbook] to install and enroll the local
+engine after TLS is ready. This does not activate Nginx enforcement.
+
 ## Route Storage
 
 The `bootstrap/` root owns a dedicated versioned RustFS bucket and exports
@@ -237,3 +242,4 @@ selection as needed.
 [ownership decision]: ../../docs/adrs/018-proxy-route-publication.md
 [route publisher module]: ../../modules/reverse-proxy-route/README.md
 [bounded value writer]: ../../modules/openbao-deployment-access/README.md
+[CrowdSec engine and Hub runbook]: packages/crowdsec/README.md
