@@ -35,8 +35,13 @@ configuration over a public or untrusted network.
 4. Run `systemctl daemon-reload` and
    `systemctl enable --now reverse-proxy-telemetry.service`. The unit
    validates its configuration as the telemetry user before it starts.
+   On an existing guest with an active collector, restart the service to
+   load the updated pipeline: `systemctl restart reverse-proxy-telemetry.service`.
    Check the service journal for the loopback gRPC listener before
    activating traced routes, then verify the signals at the Warehouse.
+5. Enable the health sampler with
+   `systemctl enable --now reverse-proxy-health.timer`. Check
+   `journalctl -u reverse-proxy-health.service` if samples do not arrive.
 
 Nginx enables tracing on generated application routes. If a route was
 already active, reactivate its approved release to pick up the new route
@@ -60,6 +65,15 @@ for the Warehouse and bounds the number of tracked combinations.
 CrowdSec metrics include parser activity, AppSec requests and blocks,
 and LAPI bouncer requests and decision responses. They do not imply
 native security traces. The host metrics report CPU, memory, and load.
+
+The health timer records a fixed set of fields once a minute: unit states,
+local LAPI and AppSec listener availability, certificate time remaining,
+and the last systemd results for Certbot and Hub maintenance. A listening
+port does not prove authenticated decisions. A successful Certbot unit is
+not proof that a new leaf was served; verify renewal from a client.
+The sampler distinguishes an in-progress run from success, and reports
+failures even if the main command did not start. It exports neither
+journal text nor certificate contents.
 
 The exporter uses an in-memory queue with bounded retry. A prolonged
 outage or collector restart can lose queued telemetry. Nginx does not wait

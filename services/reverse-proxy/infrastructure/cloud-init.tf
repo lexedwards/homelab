@@ -65,6 +65,15 @@ locals {
     "/etc/systemd/system/reverse-proxy-telemetry.service" = {
       mode = "0644", source = "../telemetry/reverse-proxy-telemetry.service"
     }
+    "/usr/local/lib/reverse-proxy/health.py" = {
+      mode = "0644", source = "../telemetry/health.py"
+    }
+    "/etc/systemd/system/reverse-proxy-health.service" = {
+      mode = "0644", source = "../telemetry/reverse-proxy-health.service"
+    }
+    "/etc/systemd/system/reverse-proxy-health.timer" = {
+      mode = "0644", source = "../telemetry/reverse-proxy-health.timer"
+    }
     "/etc/sysusers.d/reverse-proxy-telemetry.conf" = {
       mode = "0644", source = "../telemetry/sysusers.conf"
     }

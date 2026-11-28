@@ -22,6 +22,16 @@ receivers:
   nginx:
     endpoint: http://127.0.0.1:18743/nginx-status
     collection_interval: 15s
+  file_log/health:
+    include: [/var/log/reverse-proxy/health.json, /var/log/reverse-proxy/health.json.1]
+    start_at: beginning
+    storage: file_storage
+    max_log_size: 4KiB
+    max_log_size_behavior: truncate
+    operators:
+      - type: json_parser
+        parse_ints: true
+        on_error: drop_quiet
   prometheus/crowdsec:
     config:
       global:
@@ -76,6 +86,13 @@ processors:
       - key: service.name
         value: reverse-proxy
         action: upsert
+  transform/health:
+    error_mode: propagate
+    log_statements:
+      - keep_keys(resource.attributes, [])
+      - set(resource.attributes["service.name"], "reverse-proxy")
+      - set(log.body, "proxy_health")
+      - keep_keys(log.attributes, ["observed_at", "nginx", "crowdsec", "collector", "lapi_listener_up", "appsec_listener_up", "certificate", "certificate_seconds_remaining", "certbot_result", "hub_update_result"])
   batch:
     timeout: 1s
     send_batch_size: 128
@@ -121,6 +138,10 @@ service:
     logs/access:
       receivers: [file_log/access]
       processors: [memory_limiter, transform/access, batch]
+      exporters: [otlp_http/warehouse]
+    logs/health:
+      receivers: [file_log/health]
+      processors: [memory_limiter, transform/health, batch]
       exporters: [otlp_http/warehouse]
     metrics:
       receivers: [nginx, prometheus/crowdsec, host_metrics, span_metrics]
