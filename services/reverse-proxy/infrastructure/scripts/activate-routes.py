@@ -178,6 +178,8 @@ def render(site):
     listen 443 ssl;
     http2 on;
     server_name {site.hostname};
+    otel_trace on;
+    otel_trace_context propagate;
     if ($ssl_server_name != $server_name) {{ return 421; }}
     location / {{
         include /etc/reverse-proxy/security/active/route.conf;

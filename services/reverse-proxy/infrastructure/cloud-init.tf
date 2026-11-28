@@ -1,5 +1,6 @@
 locals {
   nginx_version = "1.30.8-1~trixie"
+  otel_version  = "1.30.8+0.1.2-1~trixie"
   bootstrap_files = {
     "/etc/default/nginx" = {
       mode = "0644", source = "config/nginx.defaults"
@@ -58,6 +59,21 @@ locals {
     "/etc/systemd/system/reverse-proxy-certificate-expiry.timer" = {
       mode = "0644", source = "config/certificate-expiry.timer"
     }
+    "/etc/reverse-proxy/telemetry/collector.yaml" = {
+      mode = "0644", source = "../telemetry/collector.yaml"
+    }
+    "/etc/systemd/system/reverse-proxy-telemetry.service" = {
+      mode = "0644", source = "../telemetry/reverse-proxy-telemetry.service"
+    }
+    "/etc/sysusers.d/reverse-proxy-telemetry.conf" = {
+      mode = "0644", source = "../telemetry/sysusers.conf"
+    }
+    "/etc/tmpfiles.d/reverse-proxy-telemetry.conf" = {
+      mode = "0644", source = "../telemetry/tmpfiles.conf"
+    }
+    "/etc/logrotate.d/reverse-proxy-telemetry" = {
+      mode = "0644", source = "../telemetry/logrotate.conf"
+    }
   }
   cloud_config = {
     hostname         = "reverse-proxy"
@@ -83,10 +99,12 @@ locals {
     package_update = true
     packages = [
       ["nginx", local.nginx_version],
+      ["nginx-module-otel", local.otel_version],
       "awscli",
       "ca-certificates",
       "certbot",
       "curl",
+      "logrotate",
       "openssl",
       "python3",
       "python3-certbot-dns-cloudflare",
@@ -111,9 +129,19 @@ locals {
           Package: nginx
           Pin: version *
           Pin-Priority: -1
+
+          Package: nginx-module-otel
+          Pin: version ${local.otel_version}
+          Pin-Priority: 1000
+
+          Package: nginx-module-otel
+          Pin: version *
+          Pin-Priority: -1
         PIN
     }])
     runcmd = [
+      ["systemd-sysusers", "/etc/sysusers.d/reverse-proxy-telemetry.conf"],
+      ["systemd-tmpfiles", "--create", "/etc/tmpfiles.d/reverse-proxy-telemetry.conf"],
       ["systemctl", "daemon-reload"],
       ["systemctl", "enable", "--now", "reverse-proxy-certificate-expiry.timer"],
     ]
