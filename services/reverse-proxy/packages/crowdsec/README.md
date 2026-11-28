@@ -29,8 +29,16 @@ files without running any setup commands.
    New guests receive the engine config, acquisition config, and systemd
    units through cloud-init. On an existing guest, install the reviewed
    files from `infrastructure/config/` at their `cloud-init.tf` paths rather
-   than replaying first boot. Validate the full Nginx config and start or
-   reload Nginx to open `/var/log/nginx/crowdsec.log` before starting CrowdSec.
+   than replaying first boot. Apply the Nginx drop-in with
+   `systemctl daemon-reload`. If `/var/log/nginx/crowdsec.log` already exists,
+   restrict it to mode `0640` or tighter before any reload. On an active
+   guest, create the new log with mode `0640` as root if it does not exist;
+   a reload does not change the running Nginx master's umask. Never truncate
+   an existing log during this step.
+
+   Run a manual Nginx config test with `umask 027` or tighter. Start or
+   reload Nginx and verify the log is not world-readable before starting
+   CrowdSec.
 
 3. For a new engine only, run this in a root Bash shell. Stop if a step fails:
 
