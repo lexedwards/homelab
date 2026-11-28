@@ -21,7 +21,6 @@ BASE = Path("/etc/reverse-proxy")
 SITES = BASE / "sites"
 CURRENT = SITES / "current"
 LOCK = Path("/run/lock/reverse-proxy-config.lock")
-AWS_CREDENTIALS = Path("/run/reverse-proxy/s3.credentials")
 MAX_DECLARATION = 16_384
 MAX_ROUTES = 32
 ID = r"[a-z](?:[a-z0-9-]{0,58}[a-z0-9])?"
@@ -121,11 +120,11 @@ def run(command, label, timeout=10, env=None):
     return result.stdout
 
 
-def fetch_route(entry, scope, client_config, destination):
+def fetch_route(entry, scope, client_config, credentials, destination):
     environ = {
         "PATH": "/usr/sbin:/usr/bin",
         "HOME": "/nonexistent",
-        "AWS_SHARED_CREDENTIALS_FILE": str(AWS_CREDENTIALS),
+        "AWS_SHARED_CREDENTIALS_FILE": str(credentials),
         "AWS_CONFIG_FILE": str(client_config),
         "AWS_EC2_METADATA_DISABLED": "true",
         "AWS_PAGER": "",
@@ -261,8 +260,6 @@ def activate(approved):
     entries = selection(approved)
     suffix = approved_suffix()
     scope = source_scope() if entries else None
-    if entries:
-        require_private_file(AWS_CREDENTIALS)
     SITES.mkdir(mode=0o700, exist_ok=True)
     with LOCK.open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
@@ -272,19 +269,27 @@ def activate(approved):
         committed = False
         keep_candidate = False
         try:
-            with tempfile.TemporaryDirectory(prefix=".stage.", dir=SITES) as directory:
+            with (
+                tempfile.TemporaryDirectory(prefix=".stage.", dir=SITES) as directory,
+                tempfile.TemporaryDirectory(prefix="reverse-proxy-reader.", dir="/run") as credentials_dir,
+            ):
                 scratch = Path(directory)
                 aws_config = scratch / "aws-config"
+                credentials = Path(credentials_dir) / "s3.credentials"
                 aws_config.write_text("[default]\nretry_mode = standard\nmax_attempts = 1\ns3 =\n  addressing_style = path\n")
+                if entries:
+                    run(["/usr/local/sbin/reverse-proxy-reader", "fetch", str(credentials)],
+                        "could not obtain the enrolled RustFS reader from OpenBao", timeout=30)
                 sites = {}
                 for entry in entries:
-                    value = fetch_route(entry, scope, aws_config, scratch / "object")
+                    value = fetch_route(entry, scope, aws_config, credentials, scratch / "object")
                     site = site_from_declaration(value, suffix)
                     if site is None:
                         continue
                     require(site.hostname not in sites, "two declarations claim the same hostname")
                     sites[site.hostname] = site
                     (candidate / f"{len(sites)}.conf").write_text(render(site))
+                credentials.unlink(missing_ok=True)
                 (candidate / "marker.inc").write_text(f"/ {candidate.name};\n")
                 validate(candidate)
                 require(marker_is(previous), "the running Nginx does not match the previously selected release")
