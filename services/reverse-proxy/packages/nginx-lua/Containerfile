@@ -1,9 +1,9 @@
 FROM docker.io/library/debian:13-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0 AS build
 ENV DEBIAN_FRONTEND=noninteractive
 RUN apt-get update && apt-get -y --no-install-recommends install \
-    build-essential ca-certificates curl dpkg-dev libluajit-5.1-dev libpcre2-dev libssl-dev zlib1g-dev
+    build-essential ca-certificates curl dpkg-dev libluajit-5.1-dev libpcre2-dev libssl-dev patch zlib1g-dev
 WORKDIR /build
-COPY build-deb.sh /build/build-deb.sh
+COPY build-deb.sh appsec-decision.patch lapi-decision.patch /build/
 RUN bash ./build-deb.sh
 
 FROM scratch

@@ -4,6 +4,17 @@ Build the Lua and NDK modules for the proxy's pinned upstream Nginx package
 on Debian 13 amd64. Debian's prebuilt dynamic modules depend on the
 distribution Nginx ABI, not the upstream build. This package compiles the
 modules against the exact upstream source version and does not rebuild Nginx.
+It also installs the pinned CrowdSec Lua bouncer and its HTTP client under
+`/usr/share/reverse-proxy/lua`.
+
+`appsec-decision.patch` keeps the proxy's response policy separate from the
+upstream bouncer's fallback ban. An explicit allow passes inspection, a
+verified AppSec ban returns `403`, and missing or invalid decisions return
+`503`. The patch also reads HTTP/2 request bodies without `Content-Length`
+with the pinned Nginx/Lua pair. Recheck these behaviors before dropping or
+updating the patch. `lapi-decision.patch` returns a decision error rather
+than treating an invalid IP or range value as a successful lookup. The
+package alone does not enable policy on any route.
 
 Use local rootless Podman on amd64. Choose a new empty output directory
 outside the repository, then run these commands from this directory:

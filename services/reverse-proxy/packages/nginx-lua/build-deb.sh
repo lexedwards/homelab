@@ -6,6 +6,8 @@ nginx=1.30.8
 ndk=0.3.4
 lua=0.10.28
 resty_core=0.1.31-1
+bouncer=1.0.19
+resty_http=0.17.1
 
 get() {
   local output=$1 digest=$2 url=$3
@@ -20,7 +22,17 @@ get ndk.tar.gz 14a28063294f645d457b1eb10e3c23bbba44398f1c5f021421b58b6f8ab31662 
 get lua.tar.gz 634827d54de6216cb0502d14f76610788b3a3e33160e91d5578d6db0d9a34a20 \
   "https://codeload.github.com/openresty/lua-nginx-module/tar.gz/refs/tags/v$lua"
 
-for archive in nginx.tar.gz ndk.tar.gz lua.tar.gz; do tar -xf "$archive"; done
+get bouncer.tar.gz 8d15e80886f08624d8435f82ffe7dca1309eb6104d146ae947619dc8c320d11d \
+  "https://codeload.github.com/crowdsecurity/lua-cs-bouncer/tar.gz/refs/tags/v$bouncer"
+get resty-http.tar.gz f52a0538b20a2d45025f318c18a138b78f6f88f07713dd0ed502183cb3d16f17 \
+  "https://codeload.github.com/ledgetech/lua-resty-http/tar.gz/refs/tags/v$resty_http"
+
+for archive in nginx.tar.gz ndk.tar.gz lua.tar.gz bouncer.tar.gz resty-http.tar.gz; do
+  tar -xf "$archive"
+done
+for fix in appsec-decision.patch lapi-decision.patch; do
+  patch --directory "lua-cs-bouncer-$bouncer" --strip=1 --fuzz=0 --batch --forward <"$fix"
+done
 export LUAJIT_INC=/usr/include/luajit-2.1 LUAJIT_LIB=/usr/lib/x86_64-linux-gnu
 export DEB_BUILD_MAINT_OPTIONS=hardening=+all
 (
@@ -37,24 +49,29 @@ dpkg-deb -x "lua-resty-core_${resty_core}_all.deb" resty
 package="$PWD/package"
 modules="$package/usr/lib/nginx/modules"
 docs="$package/usr/share/doc/homelab-nginx-lua"
-install -d "$package/DEBIAN" "$modules" "$docs" "$package/usr/share/lua/5.1" /dist
+private="$package/usr/share/reverse-proxy"
+install -d "$package/DEBIAN" "$modules" "$docs" "$package/usr/share/lua/5.1" "$private/lua" /dist
 install -m 0644 "nginx-$nginx/objs/"{ndk_http_module,ngx_http_lua_module}.so "$modules/"
 install -m 0644 "ngx_devel_kit-$ndk/LICENSE" "$docs/copyright-ndk"
 install -m 0644 "lua-nginx-module-$lua/README.markdown" "$docs/README-lua.markdown"
 install -m 0644 "resty/usr/share/doc/lua-resty-core/copyright" "$docs/copyright-resty-core"
 cp -a resty/usr/share/lua/5.1/resty "$package/usr/share/lua/5.1/"
+install -m 0644 "lua-cs-bouncer-$bouncer/LICENSE" "$docs/copyright-crowdsec-bouncer"
+install -m 0644 "lua-resty-http-$resty_http/LICENSE" "$docs/copyright-resty-http"
+cp -a "lua-cs-bouncer-$bouncer/lib/." "lua-resty-http-$resty_http/lib/." "$private/lua/"
+cp -a "lua-cs-bouncer-$bouncer/templates" "$private/"
 
-version="$nginx-1"
+version="$nginx-2"
 cat >"$package/DEBIAN/control" <<EOF
 Package: homelab-nginx-lua
 Version: $version
 Architecture: amd64
 Maintainer: Homelab operator
-Depends: nginx (= $nginx-1~trixie), libc6, libluajit-5.1-2, lua-resty-lrucache
+Depends: nginx (= $nginx-1~trixie), libc6, libluajit-5.1-2, lua-resty-lrucache, lua-cjson
 Conflicts: libnginx-mod-http-lua, libnginx-mod-http-ndk, lua-resty-core
 Description: Version-matched Lua and NDK modules for the homelab Nginx proxy
- Installs dynamic modules and the matching Lua resty core files without
- changing the proxy configuration or starting services.
+ Installs dynamic modules, matching Lua libraries, and the proxy's
+ CrowdSec bouncer without changing configuration or starting services.
 EOF
 artifact="homelab-nginx-lua_${version}_amd64.deb"
 dpkg-deb --build --root-owner-group "$package" "/dist/$artifact"
