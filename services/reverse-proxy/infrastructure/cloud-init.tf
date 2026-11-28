@@ -22,6 +22,21 @@ locals {
     "/etc/systemd/system/crowdsec-hub-update.timer" = {
       mode = "0644", source = "config/crowdsec-hub-update.timer"
     }
+    "/etc/reverse-proxy/security/available/crowdsec.module" = {
+      mode = "0644", source = "config/security/crowdsec.module"
+    }
+    "/etc/reverse-proxy/security/available/crowdsec.http" = {
+      mode = "0644", source = "config/security/crowdsec.http"
+    }
+    "/etc/reverse-proxy/security/available/bouncer.conf" = {
+      mode = "0644", source = "config/security/bouncer.conf"
+    }
+    "/etc/reverse-proxy/security/available/route.conf" = {
+      mode = "0644", source = "config/security/route.conf"
+    }
+    "/etc/reverse-proxy/security/available/inspect.lua" = {
+      mode = "0644", source = "config/security/inspect.lua"
+    }
     "/etc/systemd/system/nginx.service.d/reverse-proxy.conf" = {
       mode = "0644", source = "config/nginx.service.conf"
     }
