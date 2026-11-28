@@ -1,0 +1,72 @@
+receivers:
+  otlp:
+    protocols:
+      grpc:
+        endpoint: 127.0.0.1:4317
+  file_log/access:
+    include: [/logs/access.json]
+    start_at: beginning
+  file_log/errors:
+    include: [/logs/error.log, /logs/crowdsec.log]
+    start_at: beginning
+  nginx:
+    endpoint: http://127.0.0.1:8182/stub_status
+    collection_interval: 1s
+  prometheus/crowdsec:
+    config:
+      scrape_configs:
+        - job_name: crowdsec
+          scrape_interval: 1s
+          static_configs:
+            - targets: [127.0.0.1:6060]
+
+processors:
+  transform/traces:
+    error_mode: propagate
+    trace_statements:
+      - keep_keys(span.attributes, ["http.status_code", "proxy.site"])
+  filter/events:
+    error_mode: propagate
+    log_conditions:
+      - not IsMatch(log.body, "WAF block:|Fallback because of err:|\\[error\\]")
+  transform/events:
+    error_mode: propagate
+    log_statements:
+      - set(log.cache["event"], "proxy_error")
+      - set(log.cache["event"], "appsec_block") where IsMatch(log.body, "WAF block:")
+      - set(log.cache["event"], "appsec_unavailable") where IsMatch(log.body, "Fallback because of err:")
+      - set(log.body, log.cache["event"])
+
+connectors:
+  span_metrics:
+    metrics_flush_interval: 2s
+    dimensions:
+      - name: proxy.site
+      - name: http.status_code
+    aggregation_temporality: AGGREGATION_TEMPORALITY_CUMULATIVE
+
+exporters:
+  otlp_grpc:
+    endpoint: 127.0.0.1:14317
+    tls:
+      insecure: true
+
+service:
+  telemetry:
+    metrics:
+      level: none
+  pipelines:
+    traces:
+      receivers: [otlp]
+      processors: [transform/traces]
+      exporters: [otlp_grpc, span_metrics]
+    logs/access:
+      receivers: [file_log/access]
+      exporters: [otlp_grpc]
+    logs/events:
+      receivers: [file_log/errors]
+      processors: [filter/events, transform/events]
+      exporters: [otlp_grpc]
+    metrics:
+      receivers: [nginx, prometheus/crowdsec, span_metrics]
+      exporters: [otlp_grpc]

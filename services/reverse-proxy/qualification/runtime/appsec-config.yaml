@@ -1,0 +1,4 @@
+name: fixture/appsec
+default_remediation: ban
+inband_rules:
+  - fixture/request-marker

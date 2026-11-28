@@ -1,0 +1,48 @@
+FROM docker.io/library/debian:13-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0 AS modules
+ENV DEBIAN_FRONTEND=noninteractive
+RUN apt-get update && apt-get -y --no-install-recommends install \
+    ca-certificates curl build-essential libluajit-5.1-dev libpcre2-dev libssl-dev zlib1g-dev
+WORKDIR /build
+RUN curl -fsSLo nginx.tar.gz https://nginx.org/download/nginx-1.30.8.tar.gz \
+    && curl -fsSLo ndk.tar.gz https://codeload.github.com/vision5/ngx_devel_kit/tar.gz/refs/tags/v0.3.4 \
+    && curl -fsSLo lua.tar.gz https://codeload.github.com/openresty/lua-nginx-module/tar.gz/refs/tags/v0.10.28 \
+    && echo 'f867314ada32e717b949930859656c48a72dc6657aec598db58af2f98a40e1c1  nginx.tar.gz' | sha256sum -c - \
+    && echo '14a28063294f645d457b1eb10e3c23bbba44398f1c5f021421b58b6f8ab31662  ndk.tar.gz' | sha256sum -c - \
+    && echo '634827d54de6216cb0502d14f76610788b3a3e33160e91d5578d6db0d9a34a20  lua.tar.gz' | sha256sum -c - \
+    && tar xf nginx.tar.gz && tar xf ndk.tar.gz && tar xf lua.tar.gz
+WORKDIR /build/nginx-1.30.8
+RUN LUAJIT_INC=/usr/include/luajit-2.1 LUAJIT_LIB=/usr/lib/x86_64-linux-gnu \
+    ./configure --with-compat --with-http_ssl_module --with-http_v2_module \
+    --add-dynamic-module=../ngx_devel_kit-0.3.4 --add-dynamic-module=../lua-nginx-module-0.10.28 \
+    && make -j4 modules
+
+FROM docker.io/library/debian:13-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
+ENV DEBIAN_FRONTEND=noninteractive
+RUN apt-get update && apt-get -y --no-install-recommends install \
+    ca-certificates curl libluajit-5.1-2 lua-cjson lua-resty-lrucache \
+    && curl -fsSLo /tmp/nginx.deb 'https://nginx.org/packages/debian/pool/nginx/n/nginx/nginx_1.30.8-1~trixie_amd64.deb' \
+    && curl -fsSLo /tmp/otel.deb 'https://nginx.org/packages/debian/pool/nginx/n/nginx-module-otel/nginx-module-otel_1.30.8+0.1.2-1~trixie_amd64.deb' \
+    && echo '923cb6e3b49bc2b6af9aac5d951eb0ba0441f76b40c51ba0986d581a08aa9af4  /tmp/nginx.deb' | sha256sum -c - \
+    && echo '45a9f18df42c2c624bbf456f84502c0935f3e5bf1fd9fd816a36e5d2810808b7  /tmp/otel.deb' | sha256sum -c - \
+    && apt-get -y --no-install-recommends install /tmp/nginx.deb /tmp/otel.deb \
+    && cd /tmp && apt-get download lua-resty-core=0.1.31-1 \
+    && dpkg-deb -x lua-resty-core_0.1.31-1_all.deb / \
+    && rm /tmp/nginx.deb /tmp/otel.deb /tmp/lua-resty-core_0.1.31-1_all.deb
+COPY --from=modules /build/nginx-1.30.8/objs/ndk_http_module.so /usr/lib/nginx/modules/
+COPY --from=modules /build/nginx-1.30.8/objs/ngx_http_lua_module.so /usr/lib/nginx/modules/
+RUN curl -fsSLo /tmp/bouncer.tgz https://github.com/crowdsecurity/cs-nginx-bouncer/releases/download/v1.2.3/crowdsec-nginx-bouncer.tgz \
+    && curl -fsSLo /tmp/resty-http.tgz https://codeload.github.com/ledgetech/lua-resty-http/tar.gz/refs/tags/v0.17.1 \
+    && echo '8cb0c176f01bda3a5fc5493d20bcd7261630c7dfbd60c00b2bff8eefc8fe84d5  /tmp/bouncer.tgz' | sha256sum -c - \
+    && echo 'f52a0538b20a2d45025f318c18a138b78f6f88f07713dd0ed502183cb3d16f17  /tmp/resty-http.tgz' | sha256sum -c - \
+    && tar xf /tmp/bouncer.tgz -C /tmp && tar xf /tmp/resty-http.tgz -C /tmp \
+    && mkdir -p /usr/local/lua/crowdsec /var/lib/crowdsec/lua /etc/crowdsec/bouncers \
+    && cp -r /tmp/crowdsec-nginx-bouncer-v1.2.3/lua-mod/lib/. /usr/local/lua/crowdsec/ \
+    && cp -r /tmp/crowdsec-nginx-bouncer-v1.2.3/lua-mod/templates /var/lib/crowdsec/lua/ \
+    && cp /tmp/crowdsec-nginx-bouncer-v1.2.3/nginx/crowdsec_nginx.conf /etc/nginx/bouncer.conf \
+    && cp /tmp/crowdsec-nginx-bouncer-v1.2.3/lua-mod/config_example.conf /etc/nginx/bouncer-example.conf \
+    && cp -r /tmp/lua-resty-http-0.17.1/lib/. /usr/share/lua/5.1/ \
+    && curl -fsSLo /etc/nginx/fixture-parser.yaml \
+      https://raw.githubusercontent.com/crowdsecurity/hub/c26fc4888e96e2ba43aa3204b9473af6b0982fa9/parsers/s01-parse/crowdsecurity/nginx-logs.yaml \
+    && echo 'ee5cb4f964265c44d51b5d3cbed83f40a63cf00f66f2c613f9a3fa090615ea60  /etc/nginx/fixture-parser.yaml' | sha256sum -c - \
+    && rm -r /tmp/bouncer.tgz /tmp/resty-http.tgz /tmp/crowdsec-nginx-bouncer-v1.2.3 /tmp/lua-resty-http-0.17.1 \
+    && rm -r /var/lib/apt/lists/*

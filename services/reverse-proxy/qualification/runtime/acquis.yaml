@@ -1,0 +1,12 @@
+source: appsec
+listen_addr: 127.0.0.1:7422
+path: /
+appsec_config: fixture/appsec
+labels:
+  type: appsec
+---
+source: file
+filenames:
+  - /fixture/logs/access.crowdsec
+labels:
+  type: nginx
