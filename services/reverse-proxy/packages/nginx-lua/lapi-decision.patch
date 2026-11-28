@@ -1,0 +1,6 @@
+--- a/lib/plugins/crowdsec/live.lua
++++ b/lib/plugins/crowdsec/live.lua
+@@ -119,2 +119 @@
+-    ngx.log(ngx.WARN, "[Crowdsec] Failed to parse decision value for caching: " .. tostring(decision.value) .. " with scope: " .. tostring(decision.scope) .. " - skipping cache")
+-    return true, nil, nil, nil
++    return true, nil, nil, "invalid LAPI decision scope or value"

@@ -30,7 +30,9 @@ get resty-http.tar.gz f52a0538b20a2d45025f318c18a138b78f6f88f07713dd0ed502183cb3
 for archive in nginx.tar.gz ndk.tar.gz lua.tar.gz bouncer.tar.gz resty-http.tar.gz; do
   tar -xf "$archive"
 done
-patch --directory "lua-cs-bouncer-$bouncer" --strip=1 --fuzz=0 --batch --forward <appsec-decision.patch
+for fix in appsec-decision.patch lapi-decision.patch; do
+  patch --directory "lua-cs-bouncer-$bouncer" --strip=1 --fuzz=0 --batch --forward <"$fix"
+done
 export LUAJIT_INC=/usr/include/luajit-2.1 LUAJIT_LIB=/usr/lib/x86_64-linux-gnu
 export DEB_BUILD_MAINT_OPTIONS=hardening=+all
 (

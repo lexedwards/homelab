@@ -45,14 +45,14 @@
 -    local chunk = fh:read(BODY_CHUNK_SIZE)
 -    if chunk == nil then -- EOF
 +    if remaining == 0 then
-@@ -417,0 +400 @@
+@@ -417,0 +400,6 @@
 +      return nil
-@@ -418,0 +402,6 @@
++    end
 +    local chunk = fh:read(math.min(BODY_CHUNK_SIZE, remaining))
 +    if chunk == nil or #chunk == 0 then
 +      close_body()
 +      return nil, "unreadable body"
-+    end
+@@ -418,0 +407 @@
 +    remaining = remaining - #chunk
 @@ -646,2 +635,6 @@
 ---- @return boolean: true if the IP did not trigger any WAF rule, false otherwise
@@ -134,7 +134,15 @@
 -  return ok, remediation, status_code, {}, nil
 -
 +  return inspection_unavailable()
-@@ -877,0 +844,3 @@
-+    end
-+    if status_code == ngx.HTTP_SERVICE_UNAVAILABLE then
+@@ -875 +841 @@
+-    local appsecOk, appsecRemediation, status_code, appsec_resp, err = csmod.AppSecCheck(ip)
++    local appsecOk, _, status_code, _, err = csmod.AppSecCheck(ip)
+@@ -879,6 +845,2 @@
+-    if appsecOk == false then
+-      ok = false
+-      remediationSource = flag.APPSEC_SOURCE
+-      remediation = appsecRemediation
+-      ret_code = status_code
+-      appsec_response = appsec_resp
++    if not appsecOk then
 +      return ngx.exit(status_code)

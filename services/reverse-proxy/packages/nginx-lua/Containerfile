@@ -3,7 +3,7 @@ ENV DEBIAN_FRONTEND=noninteractive
 RUN apt-get update && apt-get -y --no-install-recommends install \
     build-essential ca-certificates curl dpkg-dev libluajit-5.1-dev libpcre2-dev libssl-dev patch zlib1g-dev
 WORKDIR /build
-COPY build-deb.sh appsec-decision.patch /build/
+COPY build-deb.sh appsec-decision.patch lapi-decision.patch /build/
 RUN bash ./build-deb.sh
 
 FROM scratch

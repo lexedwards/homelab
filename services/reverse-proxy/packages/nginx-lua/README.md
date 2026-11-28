@@ -12,7 +12,9 @@ upstream bouncer's fallback ban. An explicit allow passes inspection, a
 verified AppSec ban returns `403`, and missing or invalid decisions return
 `503`. The patch also reads HTTP/2 request bodies without `Content-Length`
 with the pinned Nginx/Lua pair. Recheck these behaviors before dropping or
-updating the patch. The package alone does not enable policy on any route.
+updating the patch. `lapi-decision.patch` returns a decision error rather
+than treating an invalid IP or range value as a successful lookup. The
+package alone does not enable policy on any route.
 
 Use local rootless Podman on amd64. Choose a new empty output directory
 outside the repository, then run these commands from this directory:
