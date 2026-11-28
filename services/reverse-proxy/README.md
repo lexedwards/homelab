@@ -138,5 +138,56 @@ available for rollback and VM recovery. Do not delete or replace the bucket
 or disable versioning as part of routine maintenance. Keep approved version
 selections off the VM.
 
+## Activate a Route Release
+
+Activation updates the running Nginx configuration. It does not apply the
+VM root, rerun cloud-init, issue a certificate, or change DNS. Qualify only
+synthetic routes until CrowdSec and the approved failure policy are enabled.
+
+1. Keep a root-owned, private `/etc/reverse-proxy/storage.json` with
+   `endpoint`, `bucket`, and `region` from the proxy bootstrap `reader`
+   output. Trust the storage endpoint's issuer through the guest's CA store.
+   Do not put credentials in this file.
+2. For initial isolated qualification, stage the dedicated RustFS **reader**
+   credential as an AWS `[default]` shared credentials file at
+   `/run/reverse-proxy/s3.credentials`. The directory and file must be
+   root-owned and private. This is temporary, not the OpenBao enrollment
+   procedure. Never supply the publisher or administrator credential.
+3. Inspect the route declarations and record the exact `release` output
+   from each service you intend to include. Build a protected JSON file with
+   a single `objects` array containing those output objects. Each object
+   has `object_key`, `version_id`, and `expected_sha256`. The list replaces
+   the **entire current set**, not just the entries that changed.
+4. On the guest, activate the approved selection:
+
+   ```bash
+   sudo reverse-proxy-activate '<approved-release-file>'
+   ```
+
+   The command fetches the selected versions and confirms their SHA-256,
+   rejects conflicting hostnames, and validates the full candidate with
+   Nginx before changing the live selection. It then reloads, verifies that
+   the new config is serving, and probes each route. A failed post-reload
+   check restores the previous selection and verifies its reload. Remove
+   manually staged credentials after qualification.
+5. Verify the new hostname from an approved client before publishing its
+   service-owned DNS alias. A release marker proves the Nginx config loaded;
+   it does not replace client acceptance.
+
+The initial declaration format supports `hostname` (one label below the
+installed wildcard), `backend` (an approved HTTP or HTTPS origin), and
+optional `probe_path` and `probe_status`. The default probe is a GET to `/`
+expecting HTTP `200`. Use a simple path and a success or redirect status.
+HTTPS backends require a certificate DNS name and a trusted chain. Never
+approve arbitrary backend origins or put tokens in probes. No route accepts
+raw Nginx directives or overrides shared policy in this format. An explicit
+`{"withdrawn":true}` declaration omits that site from the selected release.
+
+Keep the prior approved selection for recovery. If RustFS is unavailable,
+the VM continues serving its local release. A failure to confirm rollback
+requires operator intervention. After a VM loss or abrupt interruption,
+inspect the selected release before serving traffic and reapply a reviewed
+selection as needed.
+
 [ownership decision]: ../../docs/adrs/018-proxy-route-publication.md
 [route publisher module]: ../../modules/reverse-proxy-route/README.md
