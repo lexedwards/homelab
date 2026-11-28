@@ -7,6 +7,21 @@ locals {
     "/etc/reverse-proxy/nginx.conf" = {
       mode = "0644", source = "config/nginx.conf"
     }
+    "/etc/crowdsec/config.yaml" = {
+      mode = "0644", source = "config/crowdsec.yaml"
+    }
+    "/etc/crowdsec/acquis.d/reverse-proxy.yaml" = {
+      mode = "0644", source = "config/crowdsec-acquisition.yaml"
+    }
+    "/etc/systemd/system/crowdsec.service" = {
+      mode = "0644", source = "config/crowdsec.service"
+    }
+    "/etc/systemd/system/crowdsec-hub-update.service" = {
+      mode = "0644", source = "config/crowdsec-hub-update.service"
+    }
+    "/etc/systemd/system/crowdsec-hub-update.timer" = {
+      mode = "0644", source = "config/crowdsec-hub-update.timer"
+    }
     "/etc/systemd/system/nginx.service.d/reverse-proxy.conf" = {
       mode = "0644", source = "config/nginx.service.conf"
     }

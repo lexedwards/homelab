@@ -1,0 +1,12 @@
+[Unit]
+Description=Update and reload reverse proxy CrowdSec Hub content
+Requisite=crowdsec.service
+After=crowdsec.service network-online.target
+
+[Service]
+Type=oneshot
+UMask=0077
+TimeoutStartSec=10min
+ExecStart=/usr/bin/cscli hub update
+ExecStart=/usr/bin/cscli hub upgrade
+ExecStart=/usr/bin/systemctl reload crowdsec.service

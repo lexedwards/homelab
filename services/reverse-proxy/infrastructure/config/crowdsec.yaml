@@ -1,0 +1,31 @@
+common:
+  daemonize: false
+  log_media: stdout
+  log_level: info
+config_paths:
+  config_dir: /etc/crowdsec/
+  data_dir: /var/lib/crowdsec/data/
+  simulation_path: /usr/share/crowdsec/simulation.yaml
+  hub_dir: /var/lib/crowdsec/hub/
+  index_path: /var/lib/crowdsec/hub/.index.json
+crowdsec_service:
+  acquisition_dir: /etc/crowdsec/acquis.d/
+db_config:
+  type: sqlite
+  db_path: /var/lib/crowdsec/data/crowdsec.db
+  flush:
+    max_items: 5000
+    max_age: 7d
+api:
+  client:
+    credentials_path: /etc/crowdsec/local_api_credentials.yaml
+  server:
+    listen_uri: 127.0.0.1:8080
+    profiles_path: /usr/share/crowdsec/profiles.yaml
+    trusted_ips:
+      - 127.0.0.1
+prometheus:
+  enabled: true
+  level: full
+  listen_addr: 127.0.0.1
+  listen_port: 6060
