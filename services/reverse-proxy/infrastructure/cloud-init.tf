@@ -1,0 +1,90 @@
+locals {
+  nginx_version = "1.30.8-1~trixie"
+  bootstrap_files = {
+    "/etc/default/nginx" = {
+      mode = "0644", source = "config/nginx.defaults"
+    }
+    "/etc/reverse-proxy/nginx.conf" = {
+      mode = "0644", source = "config/nginx.conf"
+    }
+    "/etc/systemd/system/nginx.service.d/reverse-proxy.conf" = {
+      mode = "0644", source = "config/nginx.service.conf"
+    }
+    "/usr/local/lib/reverse-proxy/deploy-certificate.sh" = {
+      mode = "0755", source = "scripts/deploy-certificate.sh"
+    }
+    "/etc/systemd/system/reverse-proxy-certificate-expiry.service" = {
+      mode = "0644", source = "config/certificate-expiry.service"
+    }
+    "/etc/systemd/system/reverse-proxy-certificate-expiry.timer" = {
+      mode = "0644", source = "config/certificate-expiry.timer"
+    }
+  }
+  cloud_config = {
+    hostname         = "reverse-proxy"
+    manage_etc_hosts = true
+    ssh_pwauth       = false
+    disable_root     = true
+    users = [{
+      name                = var.cloud_user
+      shell               = "/bin/bash"
+      lock_passwd         = true
+      ssh_authorized_keys = sort(tolist(var.cloud_ssh_public_keys))
+      sudo                = "ALL=(ALL) NOPASSWD:ALL"
+    }]
+    apt = {
+      preserve_sources_list = true
+      sources = {
+        nginx = {
+          source = "deb [signed-by=$KEY_FILE] https://nginx.org/packages/debian trixie nginx"
+          key    = file("${path.module}/config/nginx-signing-key.asc")
+        }
+      }
+    }
+    package_update = true
+    packages = [
+      ["nginx", local.nginx_version],
+      "ca-certificates",
+      "certbot",
+      "openssl",
+      "python3-certbot-dns-cloudflare",
+      "qemu-guest-agent",
+    ]
+    write_files = concat([
+      for destination, asset in local.bootstrap_files : {
+        path        = destination
+        owner       = "root:root"
+        permissions = asset.mode
+        content     = file("${path.module}/${asset.source}")
+      }
+      ], [{
+        path        = "/etc/apt/preferences.d/reverse-proxy-nginx"
+        owner       = "root:root"
+        permissions = "0644"
+        content     = <<-PIN
+          Package: nginx
+          Pin: version ${local.nginx_version}
+          Pin-Priority: 1000
+
+          Package: nginx
+          Pin: version *
+          Pin-Priority: -1
+        PIN
+    }])
+    runcmd = [
+      ["systemctl", "daemon-reload"],
+      ["systemctl", "enable", "--now", "reverse-proxy-certificate-expiry.timer"],
+    ]
+  }
+}
+
+data "cloudinit_config" "proxy" {
+  gzip          = false
+  base64_encode = false
+
+  part {
+    filename     = "reverse-proxy-cloud-config.yaml"
+    content_type = "text/cloud-config"
+    content      = "#cloud-config\n${yamlencode(local.cloud_config)}"
+  }
+}

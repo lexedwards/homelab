@@ -1,0 +1,10 @@
+[Unit]
+Description=Check the installed reverse proxy certificate expiry
+ConditionPathExists=/etc/reverse-proxy/tls/current/fullchain.pem
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/openssl x509 -in /etc/reverse-proxy/tls/current/fullchain.pem -noout -checkend 1209600
+NoNewPrivileges=true
+ProtectSystem=strict
+PrivateTmp=true

@@ -1,0 +1,33 @@
+# Copy to terraform.tfvars, supply private values, and do not commit the copy.
+
+# Proxmox API and snippet upload
+# Required
+# proxmox_endpoint =
+# proxmox_ssh_username =
+# Optional
+# proxmox_insecure = false
+
+# Approved VM placement and guest access
+# Required
+# target = {
+#   node_name            =
+#   ssh_address          =
+#   snippet_datastore_id =
+#   vm_datastore_id      =
+#   vm_bridge           =
+#   vlan_id             =
+# }
+# template = {
+#   node_name =
+#   vm_id     =
+# }
+# vm_id =
+# cloud_user =
+# cloud_ssh_public_keys = []
+
+# Optional
+# vm_size = {
+#   cores     = 2
+#   memory_mb = 2048
+#   disk_gb   = 24
+# }
