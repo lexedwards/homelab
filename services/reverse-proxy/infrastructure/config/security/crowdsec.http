@@ -5,10 +5,11 @@ lua_shared_dict crowdsec_cache 10m;
 init_by_lua_block {
     local config = "/etc/reverse-proxy/security/active/bouncer.conf"
     local credentials = assert(io.open(config .. ".local", "r"), "CrowdSec identity is not enrolled")
-    local key = credentials:read("*l")
+    local line = credentials:read("*l")
     local extra = credentials:read(1)
     credentials:close()
-    assert(key and key:match("^API_KEY=[%w_-]+$") and not extra, "CrowdSec identity is invalid")
+    local key = line and line:match("^API_KEY=([A-Za-z0-9+/]+)$")
+    assert(key and #key == 43 and not extra, "CrowdSec identity is invalid")
     assert(require("crowdsec").init(config, "homelab-nginx-lua/1.30.8-2"))
     package.loaded["reverse-proxy.inspect"] =
         assert(loadfile("/etc/reverse-proxy/security/active/inspect.lua"))

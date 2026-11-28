@@ -116,7 +116,7 @@ SSH and keep the management path independent of the proxy.
      cd /etc/reverse-proxy/security/available
      test ! -e bouncer.conf.local && test ! -L bouncer.conf.local
      key="$(cscli bouncers add reverse-proxy-nginx -o raw)"
-     [[ $key =~ ^[a-zA-Z0-9_-]+$ ]]
+     [[ $key =~ ^[a-zA-Z0-9+/]{43}$ ]]
      ( set -o noclobber; printf 'API_KEY=%s\n' "$key" > bouncer.conf.local )
      unset key
      touch enrolled.conf
