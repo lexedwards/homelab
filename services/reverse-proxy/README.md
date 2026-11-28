@@ -293,9 +293,9 @@ qualify CrowdSec before migrating production traffic.
    service-owned DNS alias. A release marker proves the Nginx config loaded;
    it does not replace client acceptance.
 
-The initial declaration format supports `hostname` (one label below the
-installed wildcard), `backend` (an approved HTTP or HTTPS origin), and
-optional `probe_path` and `probe_status`. The default probe is a GET to `/`
+The declaration requires `hostname` (one label below the installed wildcard)
+and `backend` (an approved HTTP or HTTPS origin). Optional fields are
+`probe_path`, `probe_status`, and `websocket`. The default probe is a GET to `/`
 expecting HTTP `200`. Use a simple path and a success or redirect status.
 The proxy terminates client HTTPS with the wildcard certificate. An
 approved private application backend can use HTTP; that leg is not
@@ -305,6 +305,20 @@ Never approve arbitrary backend origins or put tokens in probes. No route
 accepts raw Nginx directives or overrides shared policy in this format.
 An explicit `{"withdrawn":true}` declaration omits that site from the
 selected release.
+
+Set `"websocket": true` only for an approved route that needs WebSockets.
+The default is `false`. Nginx accepts WebSocket upgrades over HTTP/1.1 only.
+CrowdSec checks the handshake before it reaches the backend: an enforced block
+returns `403`, and unavailable or invalid inspection returns `503`. CrowdSec
+does not inspect messages after the upgrade. The application must authorize
+those messages.
+The activation probe remains a normal HTTPS GET; verify the handshake and
+message exchange from an approved client before switching traffic.
+
+On an existing guest, install the matching shared Nginx configuration and
+route activator before activating a release that opts in. To stop new
+upgrades, activate an approved version without the opt-in. Existing
+connections can remain open through a graceful reload.
 
 Keep the prior approved selection for recovery. If RustFS or OpenBao is
 unavailable, the VM continues serving its local release. A failure to confirm

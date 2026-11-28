@@ -40,6 +40,7 @@ class Site:
     backend: str
     probe_path: str
     probe_status: int
+    websocket: bool = False
 
 
 def require(condition, message):
@@ -152,7 +153,7 @@ def approved_suffix():
 def site_from_declaration(value, suffix):
     if value == {"withdrawn": True} and value["withdrawn"] is True:
         return None
-    require({"hostname", "backend"} <= value.keys() <= {"hostname", "backend", "probe_path", "probe_status"},
+    require({"hostname", "backend"} <= value.keys() <= {"hostname", "backend", "probe_path", "probe_status", "websocket"},
             "invalid route declaration fields")
     hostname, backend = value["hostname"], value["backend"]
     require(matches(rf"{LABEL}\.{re.escape(suffix)}", hostname) and not hostname.startswith("reverse-proxy-health."),
@@ -170,10 +171,14 @@ def site_from_declaration(value, suffix):
             "probe path must be a simple absolute path")
     probe_status = value.get("probe_status", 200)
     require(type(probe_status) is int and 200 <= probe_status <= 399, "probe must expect a successful HTTP status")
-    return Site(hostname, backend, probe_path, probe_status)
+    websocket = value.get("websocket", False)
+    require(type(websocket) is bool, "websocket must be a JSON boolean")
+    return Site(hostname, backend, probe_path, probe_status, websocket)
 
 
 def render(site):
+    upgrade = "$reverse_proxy_websocket_upgrade" if site.websocket else '""'
+    connection = "$reverse_proxy_websocket_connection" if site.websocket else '""'
     return f"""server {{
     listen 443 ssl;
     http2 on;
@@ -191,7 +196,8 @@ def render(site):
         proxy_set_header X-Forwarded-For $remote_addr;
         proxy_set_header X-Real-IP $remote_addr;
         proxy_set_header Forwarded "";
-        proxy_set_header Connection "";
+        proxy_set_header Upgrade {upgrade};
+        proxy_set_header Connection {connection};
         proxy_ssl_server_name on;
         proxy_ssl_verify on;
         proxy_ssl_verify_depth 3;
