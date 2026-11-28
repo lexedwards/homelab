@@ -13,6 +13,9 @@ locals {
     "/usr/local/lib/reverse-proxy/deploy-certificate.sh" = {
       mode = "0755", source = "scripts/deploy-certificate.sh"
     }
+    "/usr/local/sbin/reverse-proxy-activate" = {
+      mode = "0755", source = "scripts/activate-routes.py"
+    }
     "/etc/systemd/system/reverse-proxy-certificate-expiry.service" = {
       mode = "0644", source = "config/certificate-expiry.service"
     }
@@ -44,9 +47,12 @@ locals {
     package_update = true
     packages = [
       ["nginx", local.nginx_version],
+      "awscli",
       "ca-certificates",
       "certbot",
+      "curl",
       "openssl",
+      "python3",
       "python3-certbot-dns-cloudflare",
       "qemu-guest-agent",
     ]

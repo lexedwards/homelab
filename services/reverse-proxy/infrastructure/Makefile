@@ -9,6 +9,7 @@ validate:
 	$(TOFU) fmt -check
 	$(TOFU) validate
 	bash -n scripts/deploy-certificate.sh
+	python3 -B scripts/activate-routes.py --help >/dev/null
 
 plan:
 	$(TOFU) plan -out="$(PLAN_FILE)"
