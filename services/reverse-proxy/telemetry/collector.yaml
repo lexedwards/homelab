@@ -92,7 +92,7 @@ processors:
       - keep_keys(resource.attributes, [])
       - set(resource.attributes["service.name"], "reverse-proxy")
       - set(log.body, "proxy_health")
-      - keep_keys(log.attributes, ["observed_at", "nginx", "crowdsec", "collector", "lapi_listener_up", "appsec_listener_up", "certificate", "certificate_seconds_remaining", "certbot_result", "hub_update_result"])
+      - keep_keys(log.attributes, ["observed_at", "nginx", "crowdsec", "collector", "lapi_listener_up", "appsec_listener_up", "certificate", "certificate_seconds_remaining", "certbot_result", "hub_update_result", "crowdsec_journal_status", "crowdsec_warnings", "crowdsec_errors"])
   batch:
     timeout: 1s
     send_batch_size: 128

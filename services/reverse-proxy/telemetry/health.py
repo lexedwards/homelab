@@ -8,6 +8,8 @@ import subprocess
 
 CERTIFICATE = "/etc/reverse-proxy/tls/current/fullchain.pem"
 LOG = "/var/log/reverse-proxy/health.json"
+JOURNAL_LIMIT = 128
+JOURNAL_LEVELS = {"warning", "error", "fatal", "panic"}
 UNIT_STATES = {"active", "inactive", "failed", "activating", "deactivating", "reloading", "maintenance", "refreshing"}
 UNIT_RESULTS = {"success", "exit-code", "signal", "core-dump", "timeout", "watchdog", "resources", "start-limit-hit", "oom-kill"}
 
@@ -65,6 +67,41 @@ def certificate_status(now):
     return ("expiring" if remaining <= 14 * 86400 else "valid"), remaining
 
 
+def crowdsec_diagnostics(now):
+    since = f"@{int(now.timestamp()) - 65}"
+    try:
+        result = subprocess.run(
+            ["/usr/bin/journalctl", "--quiet", "--no-pager",
+             '--grep=^\\{.*"level":"(warning|error|fatal|panic)"',
+             "--output=json", "--output-fields=MESSAGE", f"--lines={JOURNAL_LIMIT + 1}",
+             f"--since={since}", "_SYSTEMD_UNIT=crowdsec.service"],
+            capture_output=True, text=True, timeout=3,
+        )
+    except (OSError, subprocess.SubprocessError, UnicodeError):
+        return {"crowdsec_journal_status": "unavailable"}
+    # journalctl --grep exits 1 without output when nothing matches.
+    empty = result.returncode == 1 and not result.stdout and not result.stderr
+    if result.returncode != 0 and not empty:
+        return {"crowdsec_journal_status": "unavailable"}
+    entries = result.stdout.splitlines()
+    levels = []
+    partial = len(entries) > JOURNAL_LIMIT
+    for entry in entries[-JOURNAL_LIMIT:]:
+        try:
+            level = json.loads(json.loads(entry)["MESSAGE"])["level"]
+        except (TypeError, ValueError, KeyError, RecursionError):
+            partial = True
+            continue
+        if isinstance(level, str) and level in JOURNAL_LEVELS:
+            levels.append(level)
+    warnings = levels.count("warning")
+    return {
+        "crowdsec_journal_status": "partial" if partial else "available",
+        "crowdsec_warnings": warnings,
+        "crowdsec_errors": len(levels) - warnings,
+    }
+
+
 def main():
     now = datetime.now(timezone.utc)
     certificate, remaining = certificate_status(now)
@@ -79,6 +116,7 @@ def main():
         "certificate_seconds_remaining": remaining,
         "certbot_result": unit_result("certbot.service"),
         "hub_update_result": unit_result("crowdsec-hub-update.service"),
+        **crowdsec_diagnostics(now),
     }
     fd = os.open(LOG, os.O_WRONLY | os.O_APPEND | os.O_NOFOLLOW)
     with os.fdopen(fd, "a", encoding="ascii") as output:
