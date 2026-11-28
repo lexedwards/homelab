@@ -1,0 +1,28 @@
+# Nginx Lua Module Package
+
+Build the Lua and NDK modules for the proxy's pinned upstream Nginx package
+on Debian 13 amd64. Debian's prebuilt dynamic modules depend on the
+distribution Nginx ABI, not the upstream build. This package compiles the
+modules against the exact upstream source version and does not rebuild Nginx.
+
+Use local rootless Podman on amd64. Choose a new empty output directory
+outside the repository, then run these commands from this directory:
+
+```bash
+podman --remote=false build --output "type=local,dest=<output-directory>" .
+```
+
+The build downloads checksum-verified upstream source archives and uses
+signed Debian packages for build dependencies and `lua-resty-core`. It
+produces one `.deb` and `SHA256SUMS`. Keep both in protected operator
+artifact storage; do not publish the package from the live proxy.
+
+Verify `SHA256SUMS` and the package's dependency before transferring it to
+the guest. Install it during an approved maintenance operation together
+with the matching Nginx version. It has no maintainer scripts and does not
+enable the modules, start Nginx, or enroll CrowdSec. The proxy owns module
+activation and validates the full managed configuration before reloading.
+
+When changing the Nginx pin, rebuild the module package and verify the new
+pair with `nginx -t` and an actual Lua request before rollout. Keep the
+previous compatible packages for rollback.
