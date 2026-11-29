@@ -1,0 +1,14 @@
+[Unit]
+Description=Fail when the newest PostgreSQL backup is missing or stale
+After=postgresql.service network-online.target
+Wants=network-online.target
+RequiresMountsFor=/mnt/pgbackrest
+
+[Service]
+Type=oneshot
+User=postgres
+Group=postgres
+ExecStart=/usr/bin/python3 -I /usr/local/lib/homelab-postgresql/backup-age.py --max-age-hours 36
+NoNewPrivileges=true
+ProtectSystem=strict
+PrivateTmp=true

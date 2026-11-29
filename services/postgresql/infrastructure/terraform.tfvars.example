@@ -1,0 +1,62 @@
+# Copy to terraform.tfvars, supply private values, and do not commit the copy.
+
+# -----------------------------------------------------------------------------
+# Provider
+# -----------------------------------------------------------------------------
+
+# Authentication: inject PROXMOX_VE_API_TOKEN and PROXMOX_VE_SSH_PRIVATE_KEY.
+# Required
+# proxmox_endpoint     =
+# proxmox_ssh_username =
+
+# Optional
+# proxmox_insecure = false
+
+# -----------------------------------------------------------------------------
+# Core
+# -----------------------------------------------------------------------------
+
+# Required
+# target = {
+#   node_name            = "store"
+#   ssh_address          =
+#   snippet_datastore_id =
+#   vm_datastore_id      =
+#   vm_bridge            =
+#   vlan_id              = null
+# }
+# template = {
+#   node_name =
+#   vm_id     =
+# }
+# vm_id                 =
+# cloud_user            =
+# cloud_ssh_public_keys = []
+
+# Optional
+# vm_size = {
+#   cores     = 2
+#   memory_mb = 4096
+#   disk_gb   = 64
+# }
+
+# -----------------------------------------------------------------------------
+# Client access
+# -----------------------------------------------------------------------------
+
+# Required
+# approved_client_cidrs = []
+
+# -----------------------------------------------------------------------------
+# Backup
+# -----------------------------------------------------------------------------
+
+# Required
+# backup_nfs = {
+#   server        =
+#   export        =
+#   mount_options = "rw,hard,_netdev,nofail,x-systemd.automount,x-systemd.device-timeout=10s"
+# }
+
+# Optional
+# backup_retention_full = 2

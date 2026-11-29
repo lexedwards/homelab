@@ -1,0 +1,11 @@
+# Managed by the PostgreSQL service cloud-init. Applications connect over TLS
+# to the database named after their role; every other path is rejected.
+# TYPE    DATABASE  USER      ADDRESS   METHOD
+local     all       postgres            peer
+local     all       all                 reject
+hostnossl all       all       all       reject
+hostssl   all       postgres  all       reject
+%{ for cidr in client_cidrs ~}
+hostssl   sameuser  all       ${cidr}   scram-sha-256
+%{ endfor ~}
+host      all       all       all       reject

@@ -1,0 +1,144 @@
+locals {
+  postgresql_major = "17"
+  cluster_config   = "/etc/postgresql/${local.postgresql_major}/main"
+  client_cidrs     = sort(tolist(var.approved_client_cidrs))
+
+  # Written before package installation so the server package cannot start a
+  # cluster or create it with unreviewed defaults.
+  bootstrap_files = {
+    "/etc/postgresql-common/createcluster.d/homelab.conf" = {
+      mode = "0644", source = "config/createcluster.conf"
+    }
+    "/etc/systemd/system/postgresql@.service.d/homelab.conf" = {
+      mode = "0644", source = "config/postgresql.service.conf"
+    }
+    "/etc/tmpfiles.d/postgresql-tls.conf" = {
+      mode = "0644", source = "config/tmpfiles.conf"
+    }
+    "/usr/local/lib/homelab-postgresql/deploy-certificate.sh" = {
+      mode = "0755", source = "scripts/deploy-certificate.sh"
+    }
+    "/usr/local/lib/homelab-postgresql/backup-age.py" = {
+      mode = "0644", source = "scripts/backup-age.py"
+    }
+    "/usr/local/sbin/postgresql-app" = {
+      mode = "0755", source = "scripts/postgresql-app.py"
+    }
+    "/etc/systemd/system/postgresql-certificate-expiry.service" = {
+      mode = "0644", source = "config/certificate-expiry.service"
+    }
+    "/etc/systemd/system/postgresql-certificate-expiry.timer" = {
+      mode = "0644", source = "config/certificate-expiry.timer"
+    }
+    "/etc/systemd/system/postgresql-backup@.service" = {
+      mode = "0644", source = "config/backup@.service"
+    }
+    "/etc/systemd/system/postgresql-backup-full.timer" = {
+      mode = "0644", source = "config/backup-full.timer"
+    }
+    "/etc/systemd/system/postgresql-backup-diff.timer" = {
+      mode = "0644", source = "config/backup-diff.timer"
+    }
+    "/etc/systemd/system/postgresql-backup-age.service" = {
+      mode = "0644", source = "config/backup-age.service"
+    }
+    "/etc/systemd/system/postgresql-backup-age.timer" = {
+      mode = "0644", source = "config/backup-age.timer"
+    }
+  }
+
+  # Written after package installation: these replace package-created files or
+  # need the postgres account.
+  deferred_files = {
+    "${local.cluster_config}/conf.d/homelab.conf" = {
+      owner = "postgres:postgres", mode = "0644"
+      content = templatefile("${path.module}/config/postgresql.conf.tftpl", {
+        shared_buffers_mb = floor(var.vm_size.memory_mb / 4)
+      })
+    }
+    "${local.cluster_config}/pg_hba.conf" = {
+      owner = "postgres:postgres", mode = "0640"
+      content = templatefile("${path.module}/config/pg_hba.conf.tftpl", {
+        client_cidrs = local.client_cidrs
+      })
+    }
+    "/etc/pgbackrest.conf" = {
+      owner = "root:postgres", mode = "0640"
+      content = templatefile("${path.module}/config/pgbackrest.conf.tftpl", {
+        major          = local.postgresql_major
+        retention_full = var.backup_retention_full
+      })
+    }
+    "/etc/nftables.conf" = {
+      owner = "root:root", mode = "0755"
+      content = templatefile("${path.module}/config/nftables.conf.tftpl", {
+        client_cidrs = local.client_cidrs
+      })
+    }
+  }
+
+  cloud_config = {
+    hostname         = "postgresql"
+    manage_etc_hosts = true
+    ssh_pwauth       = false
+    disable_root     = true
+    users = [{
+      name                = var.cloud_user
+      shell               = "/bin/bash"
+      lock_passwd         = true
+      ssh_authorized_keys = sort(tolist(var.cloud_ssh_public_keys))
+      sudo                = "ALL=(ALL) NOPASSWD:ALL"
+    }]
+    package_update = true
+    packages = [
+      "ca-certificates",
+      "certbot",
+      "nfs-common",
+      "nftables",
+      "openssl",
+      "pgbackrest",
+      "postgresql-${local.postgresql_major}",
+      "postgresql-common",
+      "python3",
+      "python3-certbot-dns-cloudflare",
+      "qemu-guest-agent",
+    ]
+    mounts = [
+      ["${var.backup_nfs.server}:${var.backup_nfs.export}", "/mnt/pgbackrest", "nfs", var.backup_nfs.mount_options, "0", "0"],
+    ]
+    write_files = concat([
+      for destination, asset in local.bootstrap_files : {
+        path        = destination
+        owner       = "root:root"
+        permissions = asset.mode
+        content     = file("${path.module}/${asset.source}")
+      }
+      ], [
+      for destination, asset in local.deferred_files : {
+        path        = destination
+        owner       = asset.owner
+        permissions = asset.mode
+        content     = asset.content
+        defer       = true
+      }
+    ])
+    runcmd = [
+      ["systemd-tmpfiles", "--create", "/etc/tmpfiles.d/postgresql-tls.conf"],
+      ["systemctl", "daemon-reload"],
+      ["systemctl", "enable", "--now", "nftables.service"],
+      ["systemctl", "enable", "--now", "postgresql-certificate-expiry.timer"],
+      ["systemctl", "enable", "--now", "postgresql-backup-full.timer", "postgresql-backup-diff.timer", "postgresql-backup-age.timer"],
+    ]
+  }
+}
+
+data "cloudinit_config" "postgresql" {
+  gzip          = false
+  base64_encode = false
+
+  part {
+    filename     = "postgresql-cloud-config.yaml"
+    content_type = "text/cloud-config"
+    content      = "#cloud-config\n${yamlencode(local.cloud_config)}"
+  }
+}

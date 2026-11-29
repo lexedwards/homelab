@@ -1,0 +1,12 @@
+[global]
+repo1-path=/mnt/pgbackrest
+repo1-retention-full=${retention_full}
+start-fast=y
+compress-type=zst
+log-level-console=info
+log-level-file=info
+
+[main]
+pg1-path=/var/lib/postgresql/${major}/main
+pg1-port=5432
+pg1-socket-path=/run/postgresql

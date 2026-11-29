@@ -1,0 +1,11 @@
+[Unit]
+Description=Take a weekly full PostgreSQL backup
+
+[Timer]
+OnCalendar=Sun *-*-* 01:00
+RandomizedDelaySec=30min
+Persistent=true
+Unit=postgresql-backup@full.service
+
+[Install]
+WantedBy=timers.target

@@ -1,0 +1,16 @@
+listen_addresses = '*'
+port = 5432
+
+ssl = on
+ssl_cert_file = '/etc/postgresql-tls/current/fullchain.pem'
+ssl_key_file = '/etc/postgresql-tls/current/privkey.pem'
+ssl_min_protocol_version = 'TLSv1.2'
+password_encryption = 'scram-sha-256'
+
+shared_buffers = '${shared_buffers_mb}MB'
+
+archive_mode = on
+archive_command = 'pgbackrest --stanza=main archive-push %p'
+
+log_connections = on
+log_disconnections = on

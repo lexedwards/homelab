@@ -1,0 +1,14 @@
+[Unit]
+Description=pgBackRest %i backup of the PostgreSQL cluster
+After=postgresql.service network-online.target
+Wants=network-online.target
+RequiresMountsFor=/mnt/pgbackrest
+
+[Service]
+Type=oneshot
+User=postgres
+Group=postgres
+ExecStart=/usr/bin/flock /run/lock/postgresql-backup.lock /usr/bin/pgbackrest --stanza=main check
+ExecStart=/usr/bin/flock /run/lock/postgresql-backup.lock /usr/bin/pgbackrest --stanza=main --type=%i backup
+NoNewPrivileges=true
+PrivateTmp=true
