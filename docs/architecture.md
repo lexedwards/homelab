@@ -34,7 +34,7 @@ flowchart LR
     operator -->|"Administers and recovers"| lab
     users -->|"Uses applications and remote access"| lab
     devices <-->|"Automation and media interactions"| lab
-    lab -->|"OpenBao certificate issuance / renewal"| certificates
+    lab -->|"OpenBao and PostgreSQL certificate issuance / renewal"| certificates
     lab -->|"Exit-node coordination"| tailnet
     lab -->|"Resolution, synchronization and provisioning"| upstream
 ```
@@ -66,6 +66,8 @@ flowchart LR
         httpapps["Other HTTP-only web services<br/>Full roster unverified"]
         monitored["Monitored services<br/>Health-check / readiness endpoints<br/>Individual targets unverified"]
         proxy["Nginx reverse proxy<br/>ACME / TLS termination<br/>Jellyfin, Home Assistant and other HTTP services"]
+        postgres["PostgreSQL<br/>Shared application databases<br/>Defined"]
+        pgclients["Approved database clients<br/>n8n first; roster unverified"]
         crowdsec["CrowdSec<br/>Additional firewall protection<br/>Installed alongside Nginx"]
     end
     zigbee["Zigbee IoT devices"]
@@ -89,6 +91,10 @@ flowchart LR
     proxy -->|"Forwards HTTP"| httpapps
     crowdsec -->|"Additional firewall protection"| proxy
     kuma -->|"Polls health/readiness"| monitored
+    pgclients -->|"Verified TLS"| postgres
+    pgclients -->|"Fetches database password"| bao
+    postgres -.->|"pgBackRest backups / WAL"| nfs
+    postgres -.->|"Certificate issuance / renewal"| certs
 ```
 
 Kubernetes is grouped here for readability; its API server and etcd datastore
@@ -168,6 +174,7 @@ flowchart TB
             sw["RKE2 worker VM<br/>Worker runtime<br/>Defined; previous cluster retired"]
             warehouse["Warehouse VM / Docker Compose<br/>Mimir, Loki, Tempo<br/>Defined default placement"]
             images["Image Catalogue<br/>Defined VM templates; not applications"]
+            postgres["PostgreSQL VM<br/>Defined default placement"]
             jellyfin["Jellyfin<br/>Operator-confirmed; guest type unverified"]
             roon["Roon<br/>Operator-confirmed; guest type unverified"]
         end
@@ -196,6 +203,7 @@ flowchart TB
     roon -->|"Music shares"| storage
     warehouse -->|"Object storage"| rustfs
     warehouse -->|"NFS backup destination"| backupnfs
+    postgres -->|"pgBackRest NFS repository"| storage
     ha <-->|"Zigbee"| zigbee
     proxy -->|"Proxied HTTP"| ha
     proxy -->|"Proxied HTTP"| jellyfin
