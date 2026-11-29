@@ -1,7 +1,7 @@
 [Unit]
 Description=Reverse proxy telemetry collector
 After=network.target
-ConditionFileIsExecutable=/usr/local/bin/otelcol-contrib
+ConditionPathExists=/var/log/reverse-proxy/access.json
 ConditionFileNotEmpty=/etc/reverse-proxy/telemetry/warehouse.env
 
 [Service]
@@ -9,8 +9,8 @@ Type=exec
 User=reverse-proxy-telemetry
 Group=reverse-proxy-telemetry
 EnvironmentFile=/etc/reverse-proxy/telemetry/warehouse.env
-ExecStartPre=/usr/local/bin/otelcol-contrib validate --config=/etc/reverse-proxy/telemetry/collector.yaml
-ExecStart=/usr/local/bin/otelcol-contrib --config=/etc/reverse-proxy/telemetry/collector.yaml
+ExecStartPre=/usr/bin/otelcol-contrib validate --config=/etc/reverse-proxy/telemetry/collector.yaml
+ExecStart=/usr/bin/otelcol-contrib --config=/etc/reverse-proxy/telemetry/collector.yaml
 Restart=on-failure
 RestartSec=5s
 UMask=0077

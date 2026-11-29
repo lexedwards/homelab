@@ -28,12 +28,14 @@ signed Debian packages for build dependencies and `lua-resty-core`. It
 produces one `.deb` and `SHA256SUMS`. Keep both in protected operator
 artifact storage; do not publish the package from the live proxy.
 
-Verify `SHA256SUMS` and the package's dependency before transferring it to
-the guest. Install it during an approved maintenance operation together
-with the matching Nginx version. It has no maintainer scripts and does not
+Verify `SHA256SUMS` and the package's dependency before publishing it to the
+approved [runtime APT repository]. Cloud-init installs it with the matching
+Nginx package. It has no maintainer scripts and does not
 enable the modules, start Nginx, or enroll CrowdSec. The proxy owns module
 activation and validates the full managed configuration before reloading.
 
 When changing the Nginx pin, rebuild the module package and verify the new
 pair with `nginx -t` and an actual Lua request before rollout. Keep the
 previous compatible packages for rollback.
+
+[runtime APT repository]: ../README.md
