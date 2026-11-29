@@ -151,10 +151,6 @@ CrowdSec is installed alongside Nginx for additional firewall protection,
 supplementing the strict firewall on the UniFi Dream Machine. Proxy placement and
 the CrowdSec enforcement configuration still need documenting.
 
-The [managed replacement definition](services/reverse-proxy/README.md) defines
-versioned route storage and a private Nginx VM. It does not operate the
-existing proxy.
-
 ### Home Assistant
 
 [Home Assistant](https://www.home-assistant.io/installation/) is hosted on
