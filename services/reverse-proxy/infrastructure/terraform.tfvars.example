@@ -31,3 +31,11 @@
 #   memory_mb = 2048
 #   disk_gb   = 24
 # }
+
+# Proxy packages and telemetry
+# Required
+# package_repository = {
+#   url         =
+#   signing_key =
+# }
+# warehouse_otlp_authority =

@@ -25,9 +25,16 @@ This root does not change the firewall or DNS. It creates no public ingress.
    an inactive Nginx service before enrollment is expected.
 
 The VM uses the signed Nginx stable APT repository and the version qualified
-for later Lua and OpenTelemetry integration. The systemd unit and package
-helper use the managed TLS config, not the package's default site. Review
-package and module compatibility together before changing the pin. Stop
+with Lua and OpenTelemetry. Before provisioning, make the reviewed
+`homelab-crowdsec`, `homelab-nginx-lua`, and `otelcol-contrib` packages
+available from the approved [signed runtime APT repository]. Cloud-init
+installs the pinned packages, writes the collector endpoint, and starts
+telemetry. The repository does not provision or publish to that APT
+repository. Nginx still waits for a certificate; CrowdSec and the OpenBao
+reader still require initial enrollment.
+
+The Nginx unit uses the managed TLS config, not the package's default site.
+Review package and module compatibility together before changing the pin. Stop
 Nginx for a planned package upgrade; do not let the package's legacy helper
 replace the running master. Do not run cloud-init again on an initialized
 guest to change this pin, a route, or a credential.
@@ -332,3 +339,4 @@ selection as needed.
 [CrowdSec engine and Hub runbook]: packages/crowdsec/README.md
 [Nginx Lua package]: packages/nginx-lua/README.md
 [telemetry collector]: telemetry/README.md
+[signed runtime APT repository]: packages/README.md

@@ -1,6 +1,11 @@
 locals {
-  nginx_version = "1.30.8-1~trixie"
-  otel_version  = "1.30.8+0.1.2-1~trixie"
+  pinned_packages = {
+    nginx             = "1.30.8-1~trixie"
+    nginx-module-otel = "1.30.8+0.1.2-1~trixie"
+    homelab-nginx-lua = "1.30.8-2"
+    homelab-crowdsec  = "1.8.2-1"
+    otelcol-contrib   = "0.166.0"
+  }
   bootstrap_files = {
     "/etc/default/nginx" = {
       mode = "0644", source = "config/nginx.defaults"
@@ -62,8 +67,8 @@ locals {
     "/etc/reverse-proxy/telemetry/collector.yaml" = {
       mode = "0644", source = "../telemetry/collector.yaml"
     }
-    "/etc/systemd/system/reverse-proxy-telemetry.service" = {
-      mode = "0644", source = "../telemetry/reverse-proxy-telemetry.service"
+    "/etc/systemd/system/otelcol-contrib.service" = {
+      mode = "0644", source = "../telemetry/otelcol-contrib.service"
     }
     "/usr/local/lib/reverse-proxy/health.py" = {
       mode = "0644", source = "../telemetry/health.py"
@@ -103,12 +108,14 @@ locals {
           source = "deb [signed-by=$KEY_FILE] https://nginx.org/packages/debian trixie nginx"
           key    = file("${path.module}/config/nginx-signing-key.asc")
         }
+        reverse-proxy = {
+          source = "deb [signed-by=$KEY_FILE] ${trimsuffix(var.package_repository.url, "/")} trixie main"
+          key    = file(pathexpand(var.package_repository.signing_key))
+        }
       }
     }
     package_update = true
-    packages = [
-      ["nginx", local.nginx_version],
-      ["nginx-module-otel", local.otel_version],
+    packages = concat([for name, version in local.pinned_packages : [name, version]], [
       "awscli",
       "ca-certificates",
       "certbot",
@@ -118,7 +125,7 @@ locals {
       "python3",
       "python3-certbot-dns-cloudflare",
       "qemu-guest-agent",
-    ]
+    ])
     write_files = concat([
       for destination, asset in local.bootstrap_files : {
         path        = destination
@@ -127,31 +134,30 @@ locals {
         content     = file("${path.module}/${asset.source}")
       }
       ], [{
-        path        = "/etc/apt/preferences.d/reverse-proxy-nginx"
+        path        = "/etc/reverse-proxy/telemetry/warehouse.env"
+        owner       = "root:root"
+        permissions = "0640"
+        content     = "WAREHOUSE_OTLP_AUTHORITY=${var.warehouse_otlp_authority}\n"
+        }, {
+        path        = "/etc/apt/preferences.d/reverse-proxy"
         owner       = "root:root"
         permissions = "0644"
-        content     = <<-PIN
-          Package: nginx
-          Pin: version ${local.nginx_version}
+        content = join("\n", [for name, version in local.pinned_packages : <<-PIN
+          Package: ${name}
+          Pin: version ${version}
           Pin-Priority: 1000
 
-          Package: nginx
-          Pin: version *
-          Pin-Priority: -1
-
-          Package: nginx-module-otel
-          Pin: version ${local.otel_version}
-          Pin-Priority: 1000
-
-          Package: nginx-module-otel
+          Package: ${name}
           Pin: version *
           Pin-Priority: -1
         PIN
+        ])
     }])
     runcmd = [
       ["systemd-sysusers", "/etc/sysusers.d/reverse-proxy-telemetry.conf"],
       ["systemd-tmpfiles", "--create", "/etc/tmpfiles.d/reverse-proxy-telemetry.conf"],
       ["systemctl", "daemon-reload"],
+      ["systemctl", "enable", "--now", "otelcol-contrib.service", "reverse-proxy-health.timer"],
       ["systemctl", "enable", "--now", "reverse-proxy-certificate-expiry.timer"],
     ]
   }

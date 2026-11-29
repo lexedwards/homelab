@@ -6,42 +6,24 @@ private Alloy receiver. The operator approved plaintext on this path.
 Restrict it to the intended sender and destination. Do not use this
 configuration over a public or untrusted network.
 
-## Install and Start
+## Startup and Readiness
 
-1. On an approved Debian 13 amd64 proxy, install the matching Nginx OTel
-   module from the signed Nginx repository. The VM bootstrap pins the Nginx
-   and module versions together. On an existing guest, install the
-   matching package and the reviewed files at their `cloud-init.tf` paths.
-   Include the `logrotate` package. Do not rerun cloud-init. Run
-   `systemd-sysusers /etc/sysusers.d/reverse-proxy-telemetry.conf` and
-   `systemd-tmpfiles --create /etc/tmpfiles.d/reverse-proxy-telemetry.conf`
-   before validating or reloading Nginx.
-2. Verify the [Collector Contrib release archive] before extracting
-   `otelcol-contrib`. This check expects version `0.166.0`:
+Cloud-init installs the pinned collector and Nginx OTel module from signed
+APT repositories. It writes the approved `warehouse_otlp_authority` input
+to `warehouse.env`. It installs the managed `otelcol-contrib.service` under
+the same name as the package unit, so the package cannot start its stock
+collector configuration. The managed unit waits for the log setup and
+validates its configuration as the telemetry user before it starts.
 
-   ```bash
-   sha256sum -c <<'EOF'
-   928cb39c115d428c53211818b7e33cd8b26810b8896dc74e0bd13b8d1457c391  otelcol-contrib_0.166.0_linux_amd64.tar.gz
-   EOF
-   ```
+Check `journalctl -u otelcol-contrib.service` for the loopback gRPC listener
+before activating traced routes, then verify receipt at the Warehouse.
+Cloud-init also enables `reverse-proxy-health.timer`; check
+`journalctl -u reverse-proxy-health.service` if samples do not arrive.
 
-   Install the verified executable at `/usr/local/bin/otelcol-contrib`,
-   root-owned with mode `0755`.
-3. In the root-owned `0600` file
-   `/etc/reverse-proxy/telemetry/warehouse.env`, set
-   `WAREHOUSE_OTLP_AUTHORITY=<collector-host>:<otlp-http-port>` to the
-   approved private collector endpoint. Do not include a scheme, path,
-   credentials, or query string.
-4. Run `systemctl daemon-reload` and
-   `systemctl enable --now reverse-proxy-telemetry.service`. The unit
-   validates its configuration as the telemetry user before it starts.
-   On an existing guest with an active collector, restart the service to
-   load the updated pipeline: `systemctl restart reverse-proxy-telemetry.service`.
-   Check the service journal for the loopback gRPC listener before
-   activating traced routes, then verify the signals at the Warehouse.
-5. Enable the health sampler with
-   `systemctl enable --now reverse-proxy-health.timer`. Check
-   `journalctl -u reverse-proxy-health.service` if samples do not arrive.
+On an existing guest, install reviewed updates through APT and update the
+managed files in a maintenance window. Do not replay cloud-init. Run
+`systemctl daemon-reload` and restart `otelcol-contrib.service` after a
+collector config update.
 
 Nginx enables tracing on generated application routes. If a route was
 already active, reactivate its approved release to pick up the new route
@@ -93,5 +75,3 @@ outage or collector restart can lose queued telemetry. Nginx does not wait
 for export. The file receiver saves read positions in
 `/var/lib/reverse-proxy-telemetry` and starts at the end of the log without
 a saved position. A read position is not a receipt from the Warehouse.
-
-[Collector Contrib release archive]: https://github.com/open-telemetry/opentelemetry-collector-releases/releases/download/v0.166.0/otelcol-contrib_0.166.0_linux_amd64.tar.gz

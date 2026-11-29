@@ -125,3 +125,39 @@ variable "cloud_ssh_public_keys" {
     error_message = "Supply at least one single-line OpenSSH public key."
   }
 }
+
+variable "package_repository" {
+  description = "Approved signed APT repository for the proxy runtime packages, and its local armored public signing key file."
+  type = object({
+    url         = string
+    signing_key = string
+  })
+  sensitive = true
+  nullable  = false
+
+  validation {
+    condition = try(
+      can(regex("^https://[A-Za-z0-9.-]+(:[0-9]{1,5})?(/[A-Za-z0-9._-]+)*/?$", var.package_repository.url)) &&
+      startswith(file(pathexpand(var.package_repository.signing_key)), "-----BEGIN PGP PUBLIC KEY BLOCK-----"),
+      false
+    )
+    error_message = "Supply an HTTPS repository URL without credentials and a readable armored public signing key."
+  }
+}
+
+variable "warehouse_otlp_authority" {
+  description = "Approved private Warehouse OTLP/HTTP host and port, without a scheme or credentials."
+  type        = string
+  sensitive   = true
+  nullable    = false
+
+  validation {
+    condition = try(
+      can(regex("^[A-Za-z0-9][A-Za-z0-9.-]*:[0-9]{1,5}$", var.warehouse_otlp_authority)) &&
+      tonumber(split(":", var.warehouse_otlp_authority)[1]) > 0 &&
+      tonumber(split(":", var.warehouse_otlp_authority)[1]) <= 65535,
+      false
+    )
+    error_message = "Supply the approved Warehouse hostname or IPv4 address with a port from 1 through 65535."
+  }
+}

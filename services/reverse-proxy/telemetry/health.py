@@ -113,7 +113,7 @@ def main():
         "observed_at": now.isoformat(timespec="microseconds"),
         "nginx": unit_state("nginx.service", "ActiveState", UNIT_STATES),
         "crowdsec": unit_state("crowdsec.service", "ActiveState", UNIT_STATES),
-        "collector": unit_state("reverse-proxy-telemetry.service", "ActiveState", UNIT_STATES),
+        "collector": unit_state("otelcol-contrib.service", "ActiveState", UNIT_STATES),
         "lapi_listener_up": listener_up(8080),
         "appsec_listener_up": listener_up(7422),
         "certificate": certificate,

@@ -22,9 +22,9 @@ files without running any setup commands.
      --output 'type=local,dest=<output-directory>' .
    ```
 
-2. Verify `SHA256SUMS` before and after transferring the package to the guest
-   through verified SSH. Install the specific `.deb` in an approved
-   maintenance window.
+2. Verify `SHA256SUMS` before publishing to the approved [runtime APT
+   repository]. Cloud-init installs the pinned package on new guests.
+   For existing guests, use APT in an approved maintenance window.
 
    New guests receive the engine config, acquisition config, and systemd
    units through cloud-init. On an existing guest, install the reviewed
@@ -99,3 +99,4 @@ content before reloading or restarting. Use the independent SSH path for recover
 
 [release archive]: https://github.com/crowdsecurity/crowdsec/releases/download/v1.8.2/crowdsec-release.tgz
 [license]: https://raw.githubusercontent.com/crowdsecurity/crowdsec/v1.8.2/LICENSE
+[runtime APT repository]: ../README.md
