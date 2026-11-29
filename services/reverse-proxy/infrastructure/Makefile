@@ -9,6 +9,7 @@ validate:
 	$(TOFU) fmt -check
 	$(TOFU) validate
 	bash -n scripts/deploy-certificate.sh
+	bash -n scripts/enroll-reader.sh
 	python3 -B scripts/activate-routes.py --help >/dev/null
 	python3 -B scripts/route-reader.py --help >/dev/null
 
