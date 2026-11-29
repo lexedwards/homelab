@@ -1,7 +1,0 @@
-# Copy to terraform.tfvars, supply private values, and do not commit the copy.
-
-# OpenBao
-# Required
-# openbao_address =
-# approle_mount =
-# secret_path =
