@@ -40,8 +40,12 @@ def private_json(path):
     with path.open("rb") as file:
         data = file.read(8193)
     require(len(data) <= 8192, f"{path.name} is too large")
+    return json_object(data, path.name)
+
+
+def json_object(data, label):
     value = json.loads(data)
-    require(isinstance(value, dict), f"{path.name} must contain a JSON object")
+    require(isinstance(value, dict), f"{label} must contain a JSON object")
     return value
 
 
@@ -99,9 +103,14 @@ class Reader:
                 and matches(UUID, data["secret_id_accessor"]), "unexpected SecretID scope or lifetime")
         return {"secret_id": data["secret_id"], "secret_id_accessor": data["secret_id_accessor"], "binding": self.binding}
 
-    def credentials(self, identity):
-        require(identity.get("binding") == self.binding and matches(UUID, identity.get("secret_id")),
+    def check_identity(self, identity):
+        require(set(identity) == {"binding", "secret_id", "secret_id_accessor"} and
+                identity["binding"] == self.binding and matches(UUID, identity["secret_id"]) and
+                matches(UUID, identity["secret_id_accessor"]),
                 "the installed identity does not match this AppRole configuration")
+
+    def credentials(self, identity):
+        self.check_identity(identity)
         auth = self.call(self.login, body={"role_id": self.config["role_id"], "secret_id": identity["secret_id"]})["auth"]
         token = auth.get("client_token")
         require(matches(TOKEN, token), "invalid reader token response")
@@ -120,21 +129,38 @@ class Reader:
                 print("Reverse proxy reader: could not revoke the short-lived OpenBao token.", file=sys.stderr)
 
 
+def create_private_json(path, value):
+    with tempfile.TemporaryDirectory(prefix=f".{path.stem}.", dir=path.parent) as directory:
+        candidate = Path(directory) / "value.json"
+        candidate.write_text(json.dumps(value) + "\n")
+        os.link(candidate, path)
+
+
+def configure():
+    data = sys.stdin.buffer.read(8193)
+    require(len(data) <= 8192, "reader configuration is too large")
+    config = json_object(data, "reader configuration")
+    Reader(config)
+    try:
+        create_private_json(CONFIG, config)
+    except FileExistsError:
+        require(private_json(CONFIG) == config, "the existing reader configuration is different")
+
+
 def enroll(reader):
     require(not IDENTITY.exists() and not IDENTITY.is_symlink(), "a reader identity is already installed")
     token = sys.stdin.read(2049).strip()
     require(matches(TOKEN, token), "expected a wrapped token on standard input")
     identity = reader.unwrapped_identity(token)
     reader.credentials(identity)
-    with tempfile.TemporaryDirectory(prefix=".identity.", dir=IDENTITY.parent) as directory:
-        candidate = Path(directory) / "reader.json"
-        candidate.write_text(json.dumps(identity) + "\n")
-        os.link(candidate, IDENTITY)
+    create_private_json(IDENTITY, identity)
 
 
 def main():
     parser = argparse.ArgumentParser(description="Enroll and use the proxy's OpenBao RustFS reader.")
     commands = parser.add_subparsers(dest="command", required=True)
+    commands.add_parser("configure", help="install reader metadata from standard input without replacing it")
+    commands.add_parser("check", help="check the local identity without contacting OpenBao; exits 10 if absent")
     commands.add_parser("enroll", help="unwrap a new SecretID from standard input; never overwrite an identity")
     fetch = commands.add_parser("fetch", help="write AWS credentials to a new protected file")
     fetch.add_argument("destination", type=Path)
@@ -142,8 +168,17 @@ def main():
     os.umask(0o077)
     try:
         require(os.geteuid() == 0, "run as root")
+        if args.command == "configure":
+            configure()
+            return 0
         reader = Reader(private_json(CONFIG))
-        if args.command == "enroll":
+        if args.command == "check":
+            try:
+                identity = private_json(IDENTITY)
+            except FileNotFoundError:
+                return 10
+            reader.check_identity(identity)
+        elif args.command == "enroll":
             enroll(reader)
         else:
             value = reader.credentials(private_json(IDENTITY))
