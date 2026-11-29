@@ -26,24 +26,33 @@ Use an approved maintenance window. Do not replay cloud-init. The package
 starts `otelcol-contrib.service` during installation, so prepare the
 managed unit before running APT.
 
-1. Stop and disable `reverse-proxy-telemetry.service` if it exists. Keep
-   its unit and executable for rollback. With the collector stopped, back
-   up its configuration and `/var/lib/reverse-proxy-telemetry` without
-   changing ownership or permissions. Nginx continues serving.
+1. If `reverse-proxy-telemetry.service` exists, record its active and
+   enabled states with `systemctl is-active` and `systemctl is-enabled`
+   before stopping and disabling it. Keep its unit and executable for
+   rollback. With the collector stopped, back up its configuration,
+   `/usr/local/lib/reverse-proxy/health.py`, and
+   `/var/lib/reverse-proxy-telemetry`, preserving ownership and permissions.
+   Nginx continues serving.
 2. Install the reviewed `/etc/systemd/system/otelcol-contrib.service`,
-   collector configuration, and `warehouse.env` at their cloud-init paths.
+   collector configuration, `warehouse.env`, and `health.py` at their
+   cloud-init paths. The updated sampler checks the new unit name.
    Apply the telemetry sysusers and tmpfiles rules. Run
    `systemctl daemon-reload` and confirm
    `systemctl cat otelcol-contrib.service` shows the managed unit.
 3. Install the pinned package with APT. Check that only
    `otelcol-contrib.service` is active, it uses the existing state
-   directory, and fresh signals reach the Warehouse.
+   directory, and a fresh health sample reports the collector as `active`.
+   Verify fresh signals reach the Warehouse.
 
 If the new unit fails, stop and disable it, then remove the collector
 package through APT before starting the old unit. Keep the managed unit
-in place during removal. Restore the prior configuration and, if needed,
-the backup state with both collectors stopped. Start the old unit and
-verify receipt again. Never run both collectors against the same state.
+in place during removal. With both collectors stopped, restore the prior
+configuration and `health.py` and, if needed, the backup state. Run
+`systemctl daemon-reload`. Restore the old unit's recorded boot enablement
+and runtime state separately: enable it if it was enabled and start it
+if it was active. If it was running before migration, verify that the
+restored sampler reports it as `active` and fresh signals arrive again.
+Never run both collectors against the same state.
 
 Nginx enables tracing on generated application routes. If a route was
 already active, reactivate its approved release to pick up the new route
