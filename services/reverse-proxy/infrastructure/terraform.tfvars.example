@@ -39,3 +39,9 @@
 #   signing_key =
 # }
 # warehouse_otlp_authority =
+
+# Trusted OpenBao introduction
+# Optional; leave metadata and host pin null until the guest's SSH identity is verified.
+# openbao_reader = null
+# enrollment_known_hosts_file = null
+# enrollment_revision = "1"

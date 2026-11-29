@@ -33,6 +33,11 @@ telemetry. The repository does not provision or publish to that APT
 repository. Nginx still waits for a certificate; CrowdSec and the OpenBao
 reader still require initial enrollment.
 
+The repository URL and Warehouse OTLP authority are non-secret inputs.
+They are rendered in cloud-init and can be present in protected OpenTofu
+state. Supply them in local tfvars, not in Git. Keep credentials out of
+both inputs.
+
 The Nginx unit uses the managed TLS config, not the package's default site.
 Review package and module compatibility together before changing the pin. Stop
 Nginx for a planned package upgrade; do not let the package's legacy helper
@@ -235,38 +240,35 @@ neither the mount nor other services' access policies.
    `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` fields. This does not grant
    publisher or bucket administration rights. No secret value enters
    OpenTofu.
-3. Use verified, key-only SSH to install `tofu output -json reader` on the
-   guest as `/etc/reverse-proxy/openbao.json`, owned by root with mode `0600`.
-   Verify the guest trusts the published OpenBao HTTPS endpoint. Keep this
-   path independent of the reverse proxy.
-4. From the workstation, with the scoped `reader_issuer_policy`, request
-   one response-wrapped SecretID and feed only the wrapping token to
-   `sudo -n reverse-proxy-reader enroll` over the verified SSH session.
-   For example, set `BAO_ADDR` and inject `BAO_TOKEN` privately, then run:
-
-   ```bash
-   (
-     set -euo pipefail
-     : "${BAO_ADDR:?Supply the verified OpenBao origin}"
-     : "${BAO_TOKEN:?Supply the scoped reader issuer token}"
-     export BAO_ADDR BAO_TOKEN
-     bao write -format=json -wrap-ttl=120s -f \
-       'auth/<approle-mount>/role/reverse-proxy-routes/secret-id' |
-       jq -er '.wrap_info.token' |
-       ssh -T -o BatchMode=yes -o StrictHostKeyChecking=yes -o ForwardAgent=no \
-         -o 'UserKnownHostsFile=<verified-known-hosts-file>' \
-         -o GlobalKnownHostsFile=/dev/null \
-         '<operator>@<proxy-management-host>' 'sudo -n reverse-proxy-reader enroll'
-   )
-   ```
-
-   The guest verifies the wrapper's issuer path, unwraps it once, verifies
-   it can retrieve the reader value, and saves a root-only identity. If
-   enrollment fails after unwrap, inspect privately and revoke the unused
-   SecretID before requesting another. The command never overwrites an
-   existing identity. Revoke and replace an identity through a separately
-   reviewed rotation; changing a RustFS value alone does not require
-   re-enrollment.
+3. Confirm the guest trusts the published OpenBao HTTPS endpoint through
+   a network path independent of the proxy. Supply the unchanged `reader`
+   output as `openbao_reader` in the infrastructure root. Set
+   `enrollment_known_hosts_file` to the independently verified SSH pin
+   or host CA file. With no verified pin before provisioning, leave both
+   inputs unset until first contact, then review an enrollment-only plan.
+   On an existing guest provisioned before the hook was added, update
+   `/usr/local/sbin/reverse-proxy-reader` from the reviewed
+   `infrastructure/scripts/route-reader.py` over verified SSH in a separately
+   approved maintenance step. Install it as root with mode `0755` and
+   confirm that `reverse-proxy-reader --help` lists `configure` and `check`
+   before applying the hook. Leave `openbao.json` and `reader-identity.json`
+   untouched. Do not rerun cloud-init or replace the VM to update the command.
+   Stop if the enrollment-only plan proposes a VM change.
+4. For the authorized enrollment apply, supply a token with only the
+   `reader_issuer_policy` via ephemeral `TF_VAR_openbao_issuer_token`.
+   Use the default SSH identities or the operator's SSH agent for guest
+   authentication; the hook does not use SSH config aliases.
+   The hook waits for cloud-init over verified SSH, then sends the reader
+   metadata. If no local identity exists, it sends a short-lived wrapping
+   token over SSH. The guest verifies the issuer and tests that it can
+   fetch the RustFS reader value before keeping the root-only identity.
+   A matching identity is reused; the hook does not replace it.
+5. Check that enrollment succeeded before activating routes. A failed
+   hook does not replace the VM. Inspect any partial enrollment privately,
+   revoke an unused SecretID if needed, and retry the hook with
+   `enrollment_revision`. Rotate a working identity in a separate approved
+   operation. Updating the RustFS secret value does not require a new
+   identity. The hook does not start services or activate routes.
 
 ## Activate a Route Release
 

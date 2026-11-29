@@ -20,10 +20,30 @@ before activating traced routes, then verify receipt at the Warehouse.
 Cloud-init also enables `reverse-proxy-health.timer`; check
 `journalctl -u reverse-proxy-health.service` if samples do not arrive.
 
-On an existing guest, install reviewed updates through APT and update the
-managed files in a maintenance window. Do not replay cloud-init. Run
-`systemctl daemon-reload` and restart `otelcol-contrib.service` after a
-collector config update.
+### Migrate an Existing Collector
+
+Use an approved maintenance window. Do not replay cloud-init. The package
+starts `otelcol-contrib.service` during installation, so prepare the
+managed unit before running APT.
+
+1. Stop and disable `reverse-proxy-telemetry.service` if it exists. Keep
+   its unit and executable for rollback. With the collector stopped, back
+   up its configuration and `/var/lib/reverse-proxy-telemetry` without
+   changing ownership or permissions. Nginx continues serving.
+2. Install the reviewed `/etc/systemd/system/otelcol-contrib.service`,
+   collector configuration, and `warehouse.env` at their cloud-init paths.
+   Apply the telemetry sysusers and tmpfiles rules. Run
+   `systemctl daemon-reload` and confirm
+   `systemctl cat otelcol-contrib.service` shows the managed unit.
+3. Install the pinned package with APT. Check that only
+   `otelcol-contrib.service` is active, it uses the existing state
+   directory, and fresh signals reach the Warehouse.
+
+If the new unit fails, stop and disable it, then remove the collector
+package through APT before starting the old unit. Keep the managed unit
+in place during removal. Restore the prior configuration and, if needed,
+the backup state with both collectors stopped. Start the old unit and
+verify receipt again. Never run both collectors against the same state.
 
 Nginx enables tracing on generated application routes. If a route was
 already active, reactivate its approved release to pick up the new route
