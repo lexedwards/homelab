@@ -234,6 +234,14 @@ neither the mount nor other services' access policies.
    `enrollment_known_hosts_file` to the independently verified SSH pin
    or host CA file. With no verified pin before provisioning, leave both
    inputs unset until first contact, then review an enrollment-only plan.
+   On an existing guest provisioned before the hook was added, update
+   `/usr/local/sbin/reverse-proxy-reader` from the reviewed
+   `infrastructure/scripts/route-reader.py` over verified SSH in a separately
+   approved maintenance step. Install it as root with mode `0755` and
+   confirm that `reverse-proxy-reader --help` lists `configure` and `check`
+   before applying the hook. Leave `openbao.json` and `reader-identity.json`
+   untouched. Do not rerun cloud-init or replace the VM to update the command.
+   Stop if the enrollment-only plan proposes a VM change.
 4. For the authorized enrollment apply, supply a token with only the
    `reader_issuer_policy` via ephemeral `TF_VAR_openbao_issuer_token`.
    Use the default SSH identities or the operator's SSH agent for guest
