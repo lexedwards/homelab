@@ -70,7 +70,8 @@ applying the full clone.
 Leave the guest `vm_id` unset to let the provider request an available ID from
 Proxmox at creation. The assigned ID is unknown in the plan and recorded in
 OpenTofu state after creation. Set `vm_id` only when an unused ID is required.
-The source `template.vm_id` is always required.
+The source `template.vm_id` is always required. The VM explicitly preserves
+the Debian catalogue template's UEFI, Secure Boot, and serial console settings.
 
 1. Prepare the NFS export on TrueNAS. Allow only this VM's address. It must be
    writable by the guest's `postgres` user. Debian allocates that UID when the
@@ -117,7 +118,10 @@ Before installing packages, cloud-init writes:
 
 After installation it writes the server, firewall, and backup configuration.
 An inactive PostgreSQL cluster before TLS enrollment is expected. PostgreSQL
-also requires nftables to start. Cloud-init registers the NFS export in
+also requires nftables to start. Cloud-init starts Debian's static QEMU guest
+agent unit explicitly after package installation so Proxmox can read the DHCP
+lease on the first boot. No reboot is needed for that activation.
+Cloud-init registers the NFS export in
 `fstab` with `noauto`, so its early `mount -a` does not contact TrueNAS.
 After installing the NFS client, it starts the systemd automount; the export
 is mounted only when needed. The backup timers stay off until the repository
@@ -399,7 +403,10 @@ enrollment, not the backup. Record the drill result in the tracker.
   `postgresql_major` local in `infrastructure/cloud-init.tf` and the unit names
   in this README in the same change.
 
-Changing cloud-init does not update an existing guest.
+An edit to cloud-init content recreates the snippet at the same Proxmox volume
+path without replacing the VM. The VM uses that stable path and waits for the
+upload when it is first created. Updating the snippet does not rerun cloud-init
+or change the configuration inside a running guest.
 
 ## Data Ownership and Replacement
 
@@ -430,6 +437,16 @@ credential reconciliation have been verified. This replacement path is
 unrehearsed.
 
 ## Troubleshooting
+
+If an interrupted apply leaves the expected VM running without a state
+binding, do not reuse the create plan. Check the VM's node, disk, primary NIC,
+and attached snippet against the reviewed plan. After separate authorization,
+import only that VM using the `<node>/<vm-id>` identity and inspect a fresh
+plan. The provider does not reconstruct clone provenance or guest-agent
+address wait settings from a running VM; this root uses those only when it
+creates the guest. Custom cloud-init user-data owns guest login, not the
+template's inherited Proxmox initialization user fields. Keep deletion
+protection on and stop if the recovery plan proposes VM changes.
 
 - **PostgreSQL does not start:** check `systemctl status postgresql@17-main` for
   an unmet condition. The managed certificate is probably missing; enroll TLS.

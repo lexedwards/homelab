@@ -20,11 +20,13 @@ resource "proxmox_virtual_environment_file" "cloud_init" {
 
   source_raw {
     data      = data.cloudinit_config.postgresql.rendered
-    file_name = "postgresql-cloud-config.yaml"
+    file_name = local.cloud_init_file_name
   }
 }
 
 resource "proxmox_virtual_environment_vm" "postgresql" {
+  depends_on = [proxmox_virtual_environment_file.cloud_init]
+
   name        = "postgresql"
   description = "Shared private PostgreSQL server managed by OpenTofu."
   tags        = ["iac", "postgresql"]
@@ -61,7 +63,20 @@ resource "proxmox_virtual_environment_vm" "postgresql" {
     dedicated = var.vm_size.memory_mb
   }
 
+  bios          = "ovmf"
+  machine       = "q35"
   scsi_hardware = "virtio-scsi-single"
+
+  efi_disk {
+    datastore_id      = var.target.vm_datastore_id
+    file_format       = "raw"
+    pre_enrolled_keys = true
+    type              = "4m"
+  }
+
+  serial_device {
+    device = "socket"
+  }
 
   disk {
     datastore_id = var.target.vm_datastore_id
@@ -73,7 +88,7 @@ resource "proxmox_virtual_environment_vm" "postgresql" {
 
   initialization {
     datastore_id      = var.target.vm_datastore_id
-    user_data_file_id = proxmox_virtual_environment_file.cloud_init.id
+    user_data_file_id = "${var.target.snippet_datastore_id}:snippets/${local.cloud_init_file_name}"
 
     ip_config {
       ipv4 {
@@ -94,6 +109,11 @@ resource "proxmox_virtual_environment_vm" "postgresql" {
 
   lifecycle {
     prevent_destroy = true
+    ignore_changes = [
+      clone,
+      agent[0].wait_for_ip,
+      initialization[0].user_account,
+    ]
 
     precondition {
       condition     = var.vm_id == null || var.vm_id != var.template.vm_id
@@ -103,6 +123,8 @@ resource "proxmox_virtual_environment_vm" "postgresql" {
 }
 
 locals {
+  cloud_init_file_name = "postgresql-cloud-config.yaml"
+
   primary_nic_index = try(index(
     [for mac in proxmox_virtual_environment_vm.postgresql.mac_addresses : lower(mac)],
     lower(proxmox_virtual_environment_vm.postgresql.network_device[0].mac_address),
