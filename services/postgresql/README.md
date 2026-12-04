@@ -441,10 +441,9 @@ binding, do not reuse the create plan. Check the VM's node, disk, primary NIC,
 and attached snippet against the reviewed plan. After separate authorization,
 import only that VM using the `<node>/<vm-id>` identity and inspect a fresh
 plan. The provider does not reconstruct clone provenance or guest-agent
-address wait settings from a running VM; this root uses those only when it
-creates the guest. Custom cloud-init user-data owns guest login, not the
-template's inherited Proxmox initialization user fields. Keep deletion
-protection on and stop if the recovery plan proposes VM changes.
+address wait settings on import, so the plan can propose replacing the VM.
+Keep deletion protection enabled. Stop if the plan proposes VM changes and
+review any replacement separately.
 
 - **PostgreSQL does not start:** check `systemctl status postgresql@17-main` for
   an unmet condition. The managed certificate is probably missing; enroll TLS.

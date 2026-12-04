@@ -107,11 +107,6 @@ resource "proxmox_virtual_environment_vm" "postgresql" {
 
   lifecycle {
     prevent_destroy = true
-    ignore_changes = [
-      clone,
-      agent[0].wait_for_ip,
-      initialization[0].user_account,
-    ]
 
     precondition {
       condition     = var.vm_id == null || var.vm_id != var.template.vm_id
