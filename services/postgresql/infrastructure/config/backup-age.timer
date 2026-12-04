@@ -1,8 +1,8 @@
 [Unit]
-Description=Check PostgreSQL backup age daily
+Description=Check PostgreSQL backup age hourly
 
 [Timer]
-OnCalendar=*-*-* 09:00
+OnCalendar=hourly
 Persistent=true
 
 [Install]

@@ -3,7 +3,12 @@ set -euo pipefail
 umask 077
 
 lineage=/etc/letsencrypt/live/postgresql
-[[ "${RENEWED_LINEAGE:-}" == "$lineage" ]] || exit 0
+
+case $# in
+  0) [[ "${RENEWED_LINEAGE:-}" == "$lineage" ]] || exit 0 ;;
+  1) [[ "$1" == --reconcile ]] || exit 2 ;;
+  *) exit 2 ;;
+esac
 
 tls=/etc/postgresql-tls
 current=$tls/current
@@ -19,14 +24,6 @@ fail() {
 IFS= read -r domain <"$tls/domain"
 label='[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?'
 [[ "$domain" =~ ^($label\.)+$label$ && ${#domain} -le 253 ]] || fail 'expected one approved DNS name'
-sans="$(openssl x509 -in "$lineage/cert.pem" -noout -ext subjectAltName |
-  sed '1d' | tr -d '[:space:]')"
-[[ "$sans" == "DNS:$domain" ]] || fail 'certificate SAN does not match the approved name'
-openssl verify -CAfile "$ca" -no-CApath -no-CAstore -purpose sslserver \
-  -verify_hostname "$domain" -untrusted "$lineage/chain.pem" "$lineage/cert.pem" >/dev/null
-cert_key="$(openssl x509 -in "$lineage/cert.pem" -noout -pubkey)"
-private_key_public="$(openssl pkey -in "$lineage/privkey.pem" -passin pass: -pubout)"
-[[ "$cert_key" == "$private_key_public" ]] || fail 'certificate and key do not match'
 
 mapfile -t clusters < <(pg_lsclusters --no-header)
 (( ${#clusters[@]} == 1 )) || fail 'expected exactly one PostgreSQL cluster'
@@ -85,26 +82,53 @@ cleanup() {
 trap cleanup EXIT
 trap 'exit 1' HUP INT TERM
 
-cat -- "$lineage/cert.pem" "$lineage/chain.pem" >"$generation/fullchain.pem"
+install -m 0644 -- "$lineage/fullchain.pem" "$generation/fullchain.pem"
 install -m 0640 -g postgres -- "$lineage/privkey.pem" "$generation/privkey.pem"
-chmod 0644 -- "$generation/fullchain.pem"
+
+chain="$generation/fullchain.pem"
+sans="$(openssl x509 -in "$chain" -noout -ext subjectAltName | sed '1d' | tr -d '[:space:]')"
+[[ "$sans" == "DNS:$domain" ]] || fail 'certificate SAN does not match the approved name'
+openssl verify -CAfile "$ca" -no-CApath -no-CAstore -purpose sslserver \
+  -verify_hostname "$domain" -untrusted "$chain" "$chain" >/dev/null
+cert_key="$(openssl x509 -in "$chain" -noout -pubkey)"
+private_key_public="$(openssl pkey -in "$generation/privkey.pem" -passin pass: -pubout)"
+[[ "$cert_key" == "$private_key_public" ]] || fail 'certificate and key do not match'
+
 chgrp postgres -- "$generation"
 chmod 0750 -- "$generation"
 
-select_generation "$generation_id"
-if $active; then
-  systemctl reload "$unit"
-  expected="$(openssl x509 -in "$generation/fullchain.pem" -noout -sha256 -fingerprint)"
+expected="$(openssl x509 -in "$chain" -noout -sha256 -fingerprint)"
+
+serves_expected_certificate() {
+  local served
+  served="$(timeout 2s openssl s_client -starttls postgres -connect "127.0.0.1:$port" \
+    -servername "$domain" -verify_hostname "$domain" -verify_return_error -CAfile "$ca" \
+    </dev/null 2>/dev/null | openssl x509 -noout -sha256 -fingerprint 2>/dev/null)" &&
+    [[ "$served" == "$expected" ]]
+}
+
+reload_and_verify() {
+  systemctl reload "$unit" || fail 'PostgreSQL reload failed'
+  local attempt
   for ((attempt = 0; attempt < 8; attempt++)); do
-    if served="$(timeout 2s openssl s_client -starttls postgres -connect "127.0.0.1:$port" \
-      -servername "$domain" -verify_hostname "$domain" -verify_return_error -CAfile "$ca" \
-      </dev/null 2>/dev/null | openssl x509 -noout -sha256 -fingerprint 2>/dev/null)" &&
-      [[ "$served" == "$expected" ]]; then
-      committed=true
-      exit 0
+    if serves_expected_certificate; then
+      return
     fi
     sleep 0.25
   done
   fail 'the expected certificate was not served after reload'
+}
+
+if [[ -n "$previous" ]] && cmp -s -- "$chain" "$current/fullchain.pem" &&
+  cmp -s -- "$generation/privkey.pem" "$current/privkey.pem"; then
+  if $active && ! serves_expected_certificate; then
+    reload_and_verify
+  fi
+  exit 0
+fi
+
+select_generation "$generation_id"
+if $active; then
+  reload_and_verify
 fi
 committed=true

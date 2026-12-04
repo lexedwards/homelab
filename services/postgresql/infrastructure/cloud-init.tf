@@ -30,6 +30,12 @@ locals {
     "/etc/systemd/system/postgresql-certificate-expiry.timer" = {
       mode = "0644", source = "config/certificate-expiry.timer"
     }
+    "/etc/systemd/system/postgresql-certificate-reconcile.service" = {
+      mode = "0644", source = "config/certificate-reconcile.service"
+    }
+    "/etc/systemd/system/postgresql-certificate-reconcile.timer" = {
+      mode = "0644", source = "config/certificate-reconcile.timer"
+    }
     "/etc/systemd/system/postgresql-backup@.service" = {
       mode = "0644", source = "config/backup@.service"
     }
@@ -106,7 +112,7 @@ locals {
       "qemu-guest-agent",
     ]
     mounts = [
-      ["${var.backup_nfs.server}:${var.backup_nfs.export}", "/mnt/pgbackrest", "nfs", var.backup_nfs.mount_options, "0", "0"],
+      ["${var.backup_nfs.server}:${var.backup_nfs.export}", "/mnt/pgbackrest", "nfs", "rw,hard,_netdev,nofail,noauto,x-systemd.automount,x-systemd.mount-timeout=30s", "0", "0"],
     ]
     write_files = concat([
       for destination, asset in local.bootstrap_files : {
@@ -127,8 +133,9 @@ locals {
     runcmd = [
       ["systemd-tmpfiles", "--create", "/etc/tmpfiles.d/postgresql-tls.conf"],
       ["systemctl", "daemon-reload"],
+      ["systemctl", "start", "mnt-pgbackrest.automount"],
       ["systemctl", "enable", "--now", "nftables.service"],
-      ["systemctl", "enable", "--now", "postgresql-certificate-expiry.timer"],
+      ["systemctl", "enable", "--now", "postgresql-certificate-expiry.timer", "postgresql-certificate-reconcile.timer"],
     ]
   }
 }

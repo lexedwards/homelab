@@ -178,9 +178,8 @@ variable "operator_source_cidr" {
 variable "backup_nfs" {
   description = "NFS export used as the pgBackRest repository. It must be writable by the guest's postgres user."
   type = object({
-    server        = string
-    export        = string
-    mount_options = optional(string, "rw,hard,_netdev,nofail,x-systemd.automount,x-systemd.device-timeout=10s")
+    server = string
+    export = string
   })
   sensitive = true
   nullable  = false
@@ -188,11 +187,10 @@ variable "backup_nfs" {
   validation {
     condition = try(
       can(regex("^[A-Za-z0-9.-]+$", var.backup_nfs.server)) &&
-      can(regex("^/[A-Za-z0-9._/-]+$", var.backup_nfs.export)) &&
-      can(regex("^[A-Za-z0-9=.,_-]+$", var.backup_nfs.mount_options)),
+      can(regex("^/[A-Za-z0-9._/-]+$", var.backup_nfs.export)),
       false,
     )
-    error_message = "Supply an NFS server without a port, an absolute export path, and a comma-separated mount option list."
+    error_message = "Supply an NFS server without a port and an absolute export path."
   }
 }
 

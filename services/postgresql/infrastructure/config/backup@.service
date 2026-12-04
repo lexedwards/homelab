@@ -8,7 +8,11 @@ RequiresMountsFor=/mnt/pgbackrest
 Type=oneshot
 User=postgres
 Group=postgres
+StateDirectory=homelab-postgresql-backup
+StateDirectoryMode=0700
+TimeoutStartSec=4h
 ExecStart=/usr/bin/flock /run/lock/postgresql-backup.lock /usr/bin/pgbackrest --stanza=main check
 ExecStart=/usr/bin/flock /run/lock/postgresql-backup.lock /usr/bin/pgbackrest --stanza=main --type=%i backup
+ExecStart=/usr/bin/touch /var/lib/homelab-postgresql-backup/last-success
 NoNewPrivileges=true
 PrivateTmp=true

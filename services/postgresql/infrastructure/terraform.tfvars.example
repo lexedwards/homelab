@@ -55,9 +55,8 @@
 
 # Required
 # backup_nfs = {
-#   server        =
-#   export        =
-#   mount_options = "rw,hard,_netdev,nofail,x-systemd.automount,x-systemd.device-timeout=10s"
+#   server =
+#   export =
 # }
 
 # Optional

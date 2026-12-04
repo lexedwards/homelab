@@ -94,8 +94,11 @@ Before installing packages, cloud-init writes:
 
 After installation it writes the server, firewall, and backup configuration.
 An inactive PostgreSQL cluster before TLS enrollment is expected. PostgreSQL
-also requires nftables to start. The bootstrap does not start backup timers:
-first enroll the repository key and verify a full backup.
+also requires nftables to start. Cloud-init registers the NFS export in
+`fstab` with `noauto`, so its early `mount -a` does not contact TrueNAS.
+After installing the NFS client, it starts the systemd automount; the export
+is mounted only when needed. The backup timers stay off until the repository
+key is enrolled and the first full backup succeeds.
 
 The client networks and NFS locator are non-secret but private. They are
 rendered into cloud-init and are present in protected OpenTofu state. Keep them
@@ -147,9 +150,15 @@ for root-owned keys. For a running server, the hook reloads PostgreSQL and check
 the served certificate. If that check fails, it restores the previous link and
 reloads again. The hook never starts an inactive server.
 
-The hook expects exactly one cluster. During a major upgrade it fails until the
-old cluster is dropped; run it again with
-`sudo RENEWED_LINEAGE=/etc/letsencrypt/live/postgresql /usr/local/lib/homelab-postgresql/deploy-certificate.sh`.
+If Certbot renews the certificate but the deploy hook fails, the
+`postgresql-certificate-reconcile.timer` retries installation every 15 minutes
+without asking for another certificate. If PostgreSQL already serves the
+renewed certificate, the check does not reload it. Inspect failures with
+`journalctl -u postgresql-certificate-reconcile.service`. To retry immediately,
+start that service.
+
+The hook expects exactly one cluster. During a major upgrade it fails until
+the old cluster is dropped; then start the reconciliation service again.
 
 The daily `postgresql-certificate-expiry.timer` fails when fewer than fourteen
 days remain. Keep the previous generation for rollback. Do not delete a
@@ -269,10 +278,15 @@ PostgreSQL archives each WAL segment with `archive-push`. Timers run:
 | --- | --- | --- |
 | `postgresql-backup-full.timer` | Weekly | Full backup, then retention expiry |
 | `postgresql-backup-diff.timer` | Daily except the full-backup day | Differential backup |
-| `postgresql-backup-age.timer` | Daily | Fails if the stanza is unhealthy or the newest backup is older than 36 hours |
+| `postgresql-backup-age.timer` | Hourly | Fails if the last recorded backup success is missing or older than 36 hours |
 
-Each backup runs `pgbackrest check` first. Missed runs start at the next boot.
-A failed run leaves a failed unit:
+Each backup runs `pgbackrest check` first. Only a successful backup updates the
+timestamp at `/var/lib/homelab-postgresql-backup/last-success` on the VM disk.
+The age check reads that file, not NFS. It can report a stale backup even if
+the backup job is still blocked on storage or its mount failed. A fresh
+timestamp records a successful run; it does not prove the repository is
+currently reachable or restorable. Missed scheduled runs start at the next
+boot. Inspect failed jobs and stale backup signals with:
 
 ```bash
 systemctl --failed
@@ -289,8 +303,9 @@ sudo -u postgres psql -c 'SELECT archived_count, failed_count, last_failed_wal, 
 
 These signals are local to the guest. Before declaring recovery acceptance,
 configure the operator's external monitor for failed or stale backups and
-verify notification delivery, including if the VM cannot report. This root
-does not provision a monitoring account or notification channel.
+verify notification delivery both when the age check fails independently of
+repository I/O and when the VM cannot report. This root does not provision a
+monitoring account or notification channel.
 
 ## Restore Drill
 
