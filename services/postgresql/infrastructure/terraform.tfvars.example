@@ -18,7 +18,7 @@
 
 # Required
 # target = {
-#   node_name            = "compute"
+#   node_name            =
 #   ssh_address          =
 #   snippet_datastore_id =
 #   vm_datastore_id      =
