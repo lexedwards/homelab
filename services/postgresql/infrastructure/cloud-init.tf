@@ -136,6 +136,7 @@ locals {
       ["systemctl", "start", "mnt-pgbackrest.automount"],
       ["systemctl", "enable", "--now", "nftables.service"],
       ["systemctl", "enable", "--now", "postgresql-certificate-expiry.timer", "postgresql-certificate-reconcile.timer"],
+      ["systemctl", "start", "qemu-guest-agent.service"],
     ]
   }
 }

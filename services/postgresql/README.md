@@ -118,7 +118,10 @@ Before installing packages, cloud-init writes:
 
 After installation it writes the server, firewall, and backup configuration.
 An inactive PostgreSQL cluster before TLS enrollment is expected. PostgreSQL
-also requires nftables to start. Cloud-init registers the NFS export in
+also requires nftables to start. Cloud-init starts Debian's static QEMU guest
+agent unit explicitly after package installation so Proxmox can read the DHCP
+lease on the first boot. No reboot is needed for that activation.
+Cloud-init registers the NFS export in
 `fstab` with `noauto`, so its early `mount -a` does not contact TrueNAS.
 After installing the NFS client, it starts the systemd automount; the export
 is mounted only when needed. The backup timers stay off until the repository
