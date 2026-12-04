@@ -23,6 +23,7 @@ Use placeholders even in synthetic documentation examples.
     - [Lightweight Status Page](#lightweight-status-page)
     - [Tailscale Exit Node](#tailscale-exit-node)
     - [Secrets Management](#secrets-management)
+    - [Shared PostgreSQL](#shared-postgresql)
     - [Networked Storage](#networked-storage)
     - [Kubernetes](#kubernetes)
     - [Service Proxy](#service-proxy)
@@ -123,13 +124,22 @@ connection while away from home.
 in an Incus container on `micro-node`, with systemd swap protection and
 service-owned DNS. Initialization and unseal remain operator-managed.
 
+### Shared PostgreSQL
+
+[PostgreSQL](services/postgresql/README.md) defines one private PostgreSQL 17
+VM on `compute` for homelab applications, with n8n as the first consumer.
+OpenBao manages the n8n password. Clients connect over verified TLS, each to
+its own database. Encrypted pgBackRest backups go to TrueNAS on `store`.
+The service has no replication or high availability.
+
 ### Networked Storage
 
 TrueNAS is the mass-storage system. It exposes NFS and SMB shares, providing
 persistent storage for Kubernetes workloads that use NFS, Jellyfin's media, and
 Roon's music. TrueNAS runs as an operator-managed VM on `store`, as recorded in
 [NFS qualification](services/kubernetes/NFS.md). Observability also requires an
-NFS backup destination. RustFS provides object storage for telemetry and Kubernetes
+NFS backup destination, and PostgreSQL keeps its pgBackRest repository on a
+TrueNAS NFS export. RustFS provides object storage for telemetry and Kubernetes
 snapshots; its placement remains unverified. Storage share layouts, independent
 backup/recovery coverage, Jellyfin/Roon share protocols, and the backend of
 observability's NFS destination still need confirming.

@@ -1,0 +1,19 @@
+#!/usr/sbin/nft -f
+
+flush ruleset
+
+table inet postgresql {
+  set approved_clients {
+    type ipv4_addr
+    flags interval
+    auto-merge
+    elements = { ${join(", ", client_cidrs)} }
+  }
+
+  chain input {
+    type filter hook input priority filter; policy accept;
+    iif "lo" accept
+    tcp dport 5432 ip saddr @approved_clients accept
+    tcp dport 5432 drop
+  }
+}

@@ -1,0 +1,11 @@
+[Unit]
+Description=Take a daily differential PostgreSQL backup
+
+[Timer]
+OnCalendar=Mon..Sat *-*-* 01:00
+RandomizedDelaySec=30min
+Persistent=true
+Unit=postgresql-backup@diff.service
+
+[Install]
+WantedBy=timers.target

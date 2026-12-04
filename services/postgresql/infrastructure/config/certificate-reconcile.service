@@ -1,0 +1,8 @@
+[Unit]
+Description=Install the latest issued PostgreSQL certificate
+ConditionPathExists=/etc/letsencrypt/live/postgresql/fullchain.pem
+
+[Service]
+Type=oneshot
+TimeoutStartSec=2min
+ExecStart=/usr/local/lib/homelab-postgresql/deploy-certificate.sh --reconcile

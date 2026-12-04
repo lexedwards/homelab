@@ -1,0 +1,10 @@
+[Unit]
+Description=Fail when the local PostgreSQL backup success record is missing or stale
+
+[Service]
+Type=oneshot
+User=postgres
+Group=postgres
+TimeoutStartSec=10s
+ExecStart=/usr/bin/python3 -I /usr/local/lib/homelab-postgresql/backup-age.py --max-age-hours 36 /var/lib/homelab-postgresql-backup/last-success
+NoNewPrivileges=true
