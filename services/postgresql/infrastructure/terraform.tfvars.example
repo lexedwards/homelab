@@ -29,11 +29,11 @@
 #   node_name =
 #   vm_id     =
 # }
-# vm_id                 =
 # cloud_user            =
 # cloud_ssh_public_keys = []
 
 # Optional
+# vm_id = null
 # vm_size = {
 #   cores     = 2
 #   memory_mb = 4096

@@ -60,10 +60,15 @@ flowchart LR
 ## Provision the VM
 
 Confirm the reviewed Debian 13 amd64 template, node capacity, bridge,
-datastores, unique VM ID, DHCP reservation, private DNS name, and firewall paths
+datastores, DHCP reservation, private DNS name, and firewall paths
 privately. This root does not change DNS or the UniFi firewall. It creates no
 public listener. If the template is on another node, confirm Proxmox supports
 copying its disks to the target datastore before applying the full clone.
+
+Leave the guest `vm_id` unset to let the provider request an available ID from
+Proxmox at creation. The assigned ID is unknown in the plan and recorded in
+OpenTofu state after creation. Set `vm_id` only when an unused ID is required.
+The source `template.vm_id` is always required.
 
 1. Prepare the NFS export on TrueNAS. Allow only this VM's address. It must be
    writable by the guest's `postgres` user. Debian allocates that UID when the
