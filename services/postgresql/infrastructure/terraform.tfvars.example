@@ -18,7 +18,7 @@
 
 # Required
 # target = {
-#   node_name            = "store"
+#   node_name            = "compute"
 #   ssh_address          =
 #   snippet_datastore_id =
 #   vm_datastore_id      =
@@ -46,6 +46,8 @@
 
 # Required
 # approved_client_cidrs = []
+# openbao_source_cidr  =
+# operator_source_cidr =
 
 # -----------------------------------------------------------------------------
 # Backup
@@ -59,4 +61,4 @@
 # }
 
 # Optional
-# backup_retention_full = 2
+# backup_retention_days = 14

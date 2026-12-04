@@ -47,8 +47,8 @@ unverified.
 | Failure | Expected impact / uncertainty |
 | --- | --- |
 | `micro-node` loss | Removes its hosted services, including local DNS, OpenBao, monitoring, exit-node access, and the external quorum voter if deployed. Proxmox/data hosts surviving does not preserve these functions. Quorum outcome depends on the remaining votes. |
-| `compute` loss | Removes the sole defined control plane, compute worker, default collector/Grafana placement, Home Assistant, and workstation. Workloads surviving on `store` may keep serving requests while scheduling and cluster management are unavailable. |
-| `store` loss | Removes its worker, default warehouse and PostgreSQL placements, Jellyfin, Roon, and the TrueNAS VM. Its NFS-backed workloads and media consumers lose storage access. With default placement, PostgreSQL and its NFS backups are lost together. |
+| `compute` loss | Removes the sole defined control plane, compute worker, default collector/Grafana placement, PostgreSQL VM, Home Assistant, and workstation. PostgreSQL recovery uses its backup repository on `store`. Workloads surviving on `store` may keep serving requests while scheduling and cluster management are unavailable. |
+| `store` loss | Removes its worker, default warehouse placement, Jellyfin, Roon, and the TrueNAS VM. Its NFS-backed workloads and media consumers lose storage access. PostgreSQL stays on `compute` but loses its backup and WAL archive destination. |
 | DNS or upstream network loss | Can block new connections, bootstrap, administration, upstream access, and certificate renewal. IP-only or cached success does not qualify recovery. |
 | TrueNAS loss | Disrupts NFS-backed Kubernetes volumes and access to Jellyfin media and Roon music. NFS/SMB clients lose their relevant shares. PostgreSQL keeps serving, but its backups fail and WAL accumulates on its VM disk. Exact shared physical failure domains remain unverified. |
 | RustFS loss | Affects telemetry object storage and Kubernetes snapshot availability. Its placement and relationship to TrueNAS remain unverified. |

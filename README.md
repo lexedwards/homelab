@@ -127,10 +127,10 @@ service-owned DNS. Initialization and unseal remain operator-managed.
 ### Shared PostgreSQL
 
 [PostgreSQL](services/postgresql/README.md) defines one private PostgreSQL 17
-VM on `store` by default for homelab applications, with n8n as the first
-consumer. Approved client networks connect over verified TLS, each application
-to its own database. pgBackRest backs it up to a TrueNAS NFS export. It has no
-replication or high availability.
+VM on `compute` for homelab applications, with n8n as the first consumer.
+OpenBao manages the n8n password. Clients connect over verified TLS, each to
+its own database. Encrypted pgBackRest backups go to TrueNAS on `store`.
+The service has no replication or high availability.
 
 ### Networked Storage
 

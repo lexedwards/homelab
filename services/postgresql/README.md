@@ -16,19 +16,18 @@ flowchart LR
         app["Application<br/>e.g. n8n"]
     end
     operator["Operator workstation"]
-    bao["OpenBao<br/>Application password custody"]
-    subgraph vm["PostgreSQL VM — default node store"]
+    bao["OpenBao<br/>PostgreSQL database secrets engine"]
+    subgraph vm["PostgreSQL VM on compute"]
         nft["nftables<br/>Port allow-list"]
         pg["PostgreSQL 17<br/>TLS + SCRAM, pg_hba sameuser"]
-        tool["postgresql-app<br/>Role and database onboarding"]
         pgbr["pgBackRest<br/>WAL archive, full + diff backups"]
     end
     nfs[("TrueNAS NFS export<br/>pgBackRest repository")]
     acme["Cloudflare DNS-01 / Let's Encrypt"]
     app -->|"Fetches its password"| bao
     app -->|"Verified TLS"| nft --> pg
-    operator -->|"Stores password"| bao
-    operator -->|"Pipes password over verified SSH"| tool --> pg
+    bao -->|"Rotates n8n login over verified TLS"| nft
+    operator -->|"Verified TLS for monitoring; local peer for administration"| pg
     pg -->|"archive_command"| pgbr
     pgbr -->|"Backups and WAL"| nfs
     vm -.->|"Certificate issuance / renewal"| acme
@@ -39,23 +38,22 @@ flowchart LR
 | Proxmox node and VM disk | Runtime | The database is unavailable. Disk loss needs a restore. |
 | TrueNAS NFS export | Backup and recovery | Backups fail and WAL accumulates on the VM disk. Restore is impossible while it is down. |
 | Cloudflare DNS and Let's Encrypt | Renewal | Renewal fails. The installed certificate keeps working until it expires. |
-| OpenBao | Credential custody | Existing sessions continue. Clients that fetch their password at start cannot start. The server itself needs no OpenBao secrets. |
+| OpenBao | Password issuance and rotation | Existing sessions continue. Fresh CSI mounts and password rotations need OpenBao. The server and local recovery do not. |
 | UniFi DHCP reservation and DNS name | Runtime | Clients cannot find or verify the server. |
 
 ## Recommended Defaults
 
-These defaults were chosen without a separate operator decision. Override them
-in the ignored `terraform.tfvars` where an input exists.
-
-- Placement on `store`, because this is a persisted-data workload. Override with
-  `target.node_name`. TrueNAS also runs on `store`; see [Remaining risk].
+- Place the VM disk on local storage on `compute`. Keep its backup repository
+  on TrueNAS on `store`, so loss of `compute` does not destroy both copies.
 - 2 cores, 4096 MiB of memory, and a 64 GiB disk (`vm_size`). The server uses a
   quarter of the memory for `shared_buffers`.
 - Debian packages only: `postgresql-17`, `postgresql-common`, and `pgbackrest`.
   No third-party APT repository.
-- Two full backups retained (`backup_retention_full`), a weekly full backup, and
-  daily differential backups. Continuous WAL archiving covers the time between.
-- No pgBackRest repository encryption. Restrict the NFS export instead.
+- A 14-day recovery window, a weekly full backup, and differential backups on
+  the other nights. Continuous WAL archiving can recover more recent changes
+  when the archive is current. The nightly schedule targets at most a day of
+  data loss if WAL is unavailable and the latest backup succeeded.
+- Encrypted pgBackRest repository on a dedicated, restricted NFS export.
 
 ## Provision the VM
 
@@ -71,16 +69,21 @@ public listener.
    all-squash mapping to that user avoids UID drift on a replacement VM.
 2. Copy `infrastructure/terraform.tfvars.example` to the ignored
    `infrastructure/terraform.tfvars` and supply the approved inputs.
-   `approved_client_cidrs` lists the IPv4 networks that may connect. The same
-   list feeds `pg_hba.conf` and the guest firewall.
+   `approved_client_cidrs` lists approved application source networks.
+   `openbao_source_cidr` and `operator_source_cidr` are verified single-host
+   sources for the plugin and named operator. The guest firewall uses their
+   union; PostgreSQL also checks each role's database and source. Verify the
+   effective pod source as seen on the VM rather than assuming a pod CIDR.
 3. Run `make -C infrastructure init` and `make -C infrastructure validate` from
    this directory.
 4. For a separately authorised deployment from canonical `main`, supply
    `PROXMOX_VE_API_TOKEN` and `PROXMOX_VE_SSH_PRIVATE_KEY` outside the
    configuration. Run `make -C infrastructure plan`, review the saved plan, then
    apply that unchanged plan with `make -C infrastructure apply`.
-5. Verify `cloud-init status --wait`, the reserved address, and key-only SSH over
-   the approved management path.
+5. Use the protected `primary_mac` and `primary_ipv4` outputs to match the
+   DHCP lease to the new guest. Reserve its address and publish the private DNS
+   record before TLS enrollment. Verify `cloud-init status --wait` and key-only
+   SSH over the approved management path.
 
 Before installing packages, cloud-init writes:
 
@@ -89,10 +92,10 @@ Before installing packages, cloud-init writes:
 - a `createcluster.d` file that creates the cluster with data checksums, UTF-8
   encoding, and the `C.UTF-8` locale.
 
-After installation it writes the server `conf.d` settings, `pg_hba.conf`,
-`/etc/pgbackrest.conf`, and `/etc/nftables.conf`, then enables nftables and the
-timers. An inactive PostgreSQL cluster before TLS enrollment is expected.
-Backup and backup-age units fail until the first backup exists.
+After installation it writes the server, firewall, and backup configuration.
+An inactive PostgreSQL cluster before TLS enrollment is expected. PostgreSQL
+also requires nftables to start. The bootstrap does not start backup timers:
+first enroll the repository key and verify a full backup.
 
 The client networks and NFS locator are non-secret but private. They are
 rendered into cloud-init and are present in protected OpenTofu state. Keep them
@@ -152,15 +155,29 @@ The daily `postgresql-certificate-expiry.timer` fails when fewer than fourteen
 days remain. Keep the previous generation for rollback. Do not delete a
 generation that `current` references.
 
-## Create the Backup Stanza
+## Enroll the Backup Repository
 
-The stanza needs a running server, so create it once after TLS enrollment:
+Create a dedicated repository directory named `postgresql` on the export,
+writable by the mapped account. Generate a unique repository passphrase and
+retain it in Proton Pass before enrollment. Also keep independent operator
+access to the backup export. A restore must not depend on files from the lost
+VM or on OpenBao.
+
+Enroll the passphrase on the guest through a private administrative session.
+Use `/etc/pgbackrest/conf.d/repository.conf`, owned by `root:postgres` with
+mode `0640`. The only value is `repo1-cipher-pass = <passphrase>` in the
+`[global]` section. Do not send it through Terraform, command arguments, or logs.
+Do not change the key on an initialized repository.
+
+Create the stanza once after TLS enrollment, then verify the first backup:
 
 ```bash
 sudo -u postgres pgbackrest --stanza=main stanza-create
 sudo -u postgres pgbackrest --stanza=main check
 sudo systemctl start postgresql-backup@full.service
 sudo systemctl start postgresql-backup-age.service
+sudo systemctl enable --now postgresql-backup-full.timer \
+  postgresql-backup-diff.timer postgresql-backup-age.timer
 ```
 
 Until the stanza exists, WAL archiving fails and WAL stays in `pg_wal`. This is
@@ -171,21 +188,22 @@ repository; use `stanza-upgrade` after a major upgrade.
 
 A client can connect only when all of these hold:
 
-- its source address is in `approved_client_cidrs`. nftables drops other
-  traffic to the PostgreSQL port. SSH is not restricted.
+- its source address matches the applicable role's allowlist. nftables drops
+  other traffic to the PostgreSQL port. The upstream firewall owns SSH access.
 - it uses TLS. `hostnossl` connections are rejected. Clients should use
   `sslmode=verify-full` with the system trust store and the approved DNS name.
-- it logs in with SCRAM-SHA-256 to the database whose name matches its role
-  (`sameuser`). So onboarding a new application needs no `pg_hba.conf` change.
+- it logs in with SCRAM-SHA-256. Applications use the database named after
+  their login (`sameuser`). The OpenBao plugin and the named operator log into
+  the `postgres` database instead, from their own approved sources.
 
 The `postgres` superuser has no password and is rejected on every network path.
 It is reachable only through local peer authentication. There are no
 replication entries.
 
-Kubernetes clients usually reach the server with their node address, because
-Cilium masquerades pod egress. Approve the node networks, not pod networks. This
-is a network-level boundary: every pod on an approved node can reach the port,
-and the role password is the per-application control.
+If Cilium masquerades pod egress, PostgreSQL sees the node address. Verify the
+observed source on each eligible worker. A source IP does not identify a pod.
+Use scoped Kubernetes egress policy and per-application login permissions as
+separate controls.
 
 To change the approved networks on an existing guest, update the tfvars for
 future guests, then edit `/etc/postgresql/17/main/pg_hba.conf` and
@@ -194,50 +212,53 @@ future guests, then edit `/etc/postgresql/17/main/pg_hba.conf` and
 `sudo systemctl reload nftables.service`. Changing cloud-init does not update an
 existing guest. Do not rerun first boot.
 
-## Onboard and Rotate an Application
+## Enroll the Operator and n8n
 
-Run the guest-local `postgresql-app` tool as root over verified SSH. It reads the
-password from standard input, computes a SCRAM-SHA-256 verifier locally, and
-sends only the verifier to the server. The plaintext never enters SQL text,
-server logs, arguments, or the environment.
+Run the following only on the new cluster, over verified SSH, and before
+application onboarding. Inspect existing roles and databases first. This is a
+one-time operation; on partial failure, inspect the committed objects before
+continuing. Do not drop or overwrite existing data to retry it.
 
 ```bash
-openssl rand -base64 32 | bao kv put <kv-mount>/<app-path> password=-
-bao kv get -field=password <kv-mount>/<app-path> |
-  ssh <admin>@<postgresql-host> sudo postgresql-app create n8n
+sudo -u postgres psql -X --file=/usr/local/share/homelab-postgresql/n8n-roles.sql
 ```
 
-```text
-postgresql-app create [--connection-limit N] APP
-postgresql-app rotate APP
-```
+- `postgres_operator` is the named login for remote diagnostics. It has
+  `pg_monitor`, not superuser rights. Generate and save its unique password in
+  **Proton Pass**, then set it with `\password postgres_operator` in a private
+  `sudo -u postgres psql -X` session. Verify the named login over TLS and verify
+  local peer administration separately. Use SSH/console and the local
+  `postgres` account for privileged work or password reset, even if OpenBao is
+  sealed. Do not set a network password for `postgres`.
+- `n8n` owns only its database and application schema. It has no password
+  until OpenBao sets one and cannot administer the server.
+- `openbao_n8n` can manage `n8n` but is not a superuser. PostgreSQL 17 requires
+  `CREATEROLE` and administration of the target role for the standard password
+  change. This lets the plugin take control of the n8n login; it is not an
+  isolation boundary from n8n data. Do not grant it other role memberships.
 
-- `APP`: required. 1-31 lowercase letters, digits, or underscores, starting with
-  a letter. `postgres`, `template0`, `template1`, `public`, and `pg_` names are
-  refused. It names both the role and the database.
-- `--connection-limit N`: optional, `create` only. Integer from 1 to 500.
-  Default 20.
-- Standard input: the password, 16-1024 printable ASCII characters without
-  spaces. One trailing newline is ignored. A terminal is refused, so the password
-  is never typed or echoed.
+Have the OpenBao administrator prepare the shared `database` engine if it is
+not already present. In a protected session, set a temporary plugin password
+with `\password openbao_n8n`, then supply it to the [PostgreSQL plugin] over
+stdin or a protected file, never as a CLI argument. On that connection use
+`sslmode=verify-full`, `password_authentication=scram-sha-256`, and permit only
+the `n8n` static role. Use the private PostgreSQL hostname and PostgreSQL's
+maintenance database. Once the connection works, use the connection's
+`rotate-root` endpoint to retire the temporary password; this rotates the
+plugin login, not the PostgreSQL superuser.
 
-`create` refuses an existing role or database. It creates a login role with no
-superuser, database creation, role creation, replication, or RLS bypass rights.
-It creates the database owned by that role and revokes `PUBLIC` access. In the
-new database it makes the role the owner of the `public` schema, so the
-application can create and migrate its own objects. It also revokes `PUBLIC`
-access to the `postgres` and `template1` databases. If it fails partway, inspect
-the role and database with `psql` as `postgres` and drop the partial objects
-before retrying.
+Create the `n8n` static role for the existing `n8n` login; OpenBao sets its
+first password immediately. Set `rotation_period` in consultation with the
+consumer: OpenBao schedules rotation as soon as the role exists. Use a bounded
+test role or an agreed initial period for onboarding, then verify the rollout
+before relying on recurrent rotation. The runtime credential is served from
+`database/static-creds/n8n`; there is no KV copy.
 
-`rotate` replaces the password of an existing, unprivileged application role.
-Store the new password in OpenBao first, then pipe it to
-`sudo postgresql-app rotate <app>`. Existing sessions stay connected; restart the
-consumer so it reconnects with the new password.
-
-The tool exits with status 1 and a message on standard error when validation or
-`psql` fails. Consumers fetch their own password from OpenBao. This service
-creates no OpenBao access roles.
+The n8n service owns the Kubernetes service account, exact-path read policy,
+CSI mount, and Helm wiring. Do not give the workload permission to rotate
+passwords or administer the engine. Test a fresh verified TLS connection with
+the new password after rotation and controlled n8n pod replacement, and
+confirm the old password fails on a fresh connection.
 
 ## Backups and Failure Visibility
 
@@ -266,8 +287,10 @@ and can fill the VM disk. Check the archiver:
 sudo -u postgres psql -c 'SELECT archived_count, failed_count, last_failed_wal, last_failed_time FROM pg_stat_archiver'
 ```
 
-These signals are local to the guest. Alert on failed units or the backup-age
-unit from external monitoring separately; this root adds none.
+These signals are local to the guest. Before declaring recovery acceptance,
+configure the operator's external monitor for failed or stale backups and
+verify notification delivery, including if the VM cannot report. This root
+does not provision a monitoring account or notification channel.
 
 ## Restore Drill
 
@@ -341,21 +364,26 @@ Changing cloud-init does not update an existing guest.
 | Database cluster | `/var/lib/postgresql/17/main` on the VM disk | pgBackRest backups and WAL on NFS |
 | Server configuration | `/etc/postgresql/17/main`, `/etc/pgbackrest.conf`, `/etc/nftables.conf` | Cloud-init on a new VM; local edits must be repeated |
 | TLS state | `/etc/letsencrypt`, `/etc/postgresql-tls` | Re-enroll on a new VM |
-| Application passwords | OpenBao | Rotate if the server or OpenBao entry is lost |
+| Backup encryption passphrase | Proton Pass and protected guest config | Recover before the NFS restore |
+| Named operator password | Proton Pass | Verify or reset through the local peer path after restore |
+| Application and plugin passwords | OpenBao database engine | Restore can recover older verifiers; reset the plugin locally, re-enroll the connection, and rotate the application role before clients return |
 | OpenTofu state | Local, protected | Back it up separately |
 
 The VM has Proxmox protection and `prevent_destroy`. Neither is a backup.
 Destroying the VM deletes its disk and every change since the last archived WAL
-segment. Replacing it means a new VM, TLS enrollment, and a restore before the
-first start:
+segment. On a replacement VM, verify the target cluster is stopped, newly
+initialized, and has no useful data. Then restore the database files before
+starting the cluster. Never run a delta restore over an existing service:
 
 ```bash
 sudo -u postgres pgbackrest --stanza=main --delta restore
 sudo systemctl start postgresql@17-main.service
 ```
 
-The replacement must keep the same NFS ownership mapping. This replacement path
-is unrehearsed.
+The replacement must keep the same NFS ownership mapping and re-enroll the
+repository key. Keep clients blocked until recovery, role privileges, and
+credential reconciliation have been verified. This replacement path is
+unrehearsed.
 
 ## Troubleshooting
 
@@ -373,15 +401,11 @@ is unrehearsed.
 
 ## Remaining Risk
 
-- TrueNAS runs on `store`. With the default placement, losing `store` loses both
-  the database and its backups. Keep a second copy outside that failure domain,
-  for example TrueNAS replication off the host.
-- The repository is unencrypted at rest. Anyone with access to the NFS export can
-  read the data. Repository encryption needs a protected key and is a possible
-  follow-up.
+- The VM on `compute` and the encrypted backup on TrueNAS on `store` still
+  share the site. This design does not cover loss of both hosts or the site.
 - A long NFS outage lets WAL fill the VM disk. Watch `pg_stat_archiver` and disk
   use.
 - Backup alerts are local systemd failures until external monitoring watches them.
 - The restore and replacement paths are documented but not yet rehearsed.
 
-[Remaining risk]: #remaining-risk
+[PostgreSQL plugin]: https://openbao.org/docs/secrets/databases/postgresql/

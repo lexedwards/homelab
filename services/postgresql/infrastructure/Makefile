@@ -9,7 +9,6 @@ validate:
 	$(TOFU) fmt -check
 	$(TOFU) validate
 	bash -n scripts/deploy-certificate.sh
-	python3 -B scripts/postgresql-app.py --help >/dev/null
 	python3 -B scripts/backup-age.py --help >/dev/null
 
 plan:

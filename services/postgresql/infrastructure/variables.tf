@@ -30,9 +30,9 @@ variable "proxmox_ssh_username" {
 }
 
 variable "target" {
-  description = "Approved VM node, SSH endpoint, datastores, bridge, and optional VLAN tag. The node defaults to store for this persisted-data workload."
+  description = "Approved VM node, SSH endpoint, local datastores, bridge, and optional VLAN tag. The node defaults to compute to keep it separate from its TrueNAS backup destination."
   type = object({
-    node_name            = optional(string, "store")
+    node_name            = optional(string, "compute")
     ssh_address          = string
     snippet_datastore_id = string
     vm_datastore_id      = string
@@ -43,7 +43,7 @@ variable "target" {
 
   validation {
     condition = try(
-      contains(["compute", "store"], var.target.node_name) &&
+      var.target.node_name == "compute" &&
       can(regex("^[A-Za-z0-9.-]+$", var.target.ssh_address)) &&
       alltrue([
         for value in [var.target.snippet_datastore_id, var.target.vm_datastore_id, var.target.vm_bridge] :
@@ -54,7 +54,7 @@ variable "target" {
       )),
       false,
     )
-    error_message = "Supply compute or store, a valid SSH host, the required datastores and bridge, and a null or 1-4094 VLAN tag."
+    error_message = "Use compute so the VM is separate from TrueNAS on store. Supply a valid SSH host, the required datastores and bridge, and a null or 1-4094 VLAN tag."
   }
 }
 
@@ -133,7 +133,7 @@ variable "cloud_ssh_public_keys" {
 }
 
 variable "approved_client_cidrs" {
-  description = "IPv4 networks allowed to reach PostgreSQL over TLS. Both pg_hba.conf and the guest firewall use this list."
+  description = "IPv4 application client networks allowed to reach their own PostgreSQL databases over TLS."
   type        = set(string)
   sensitive   = true
   nullable    = false
@@ -148,6 +148,30 @@ variable "approved_client_cidrs" {
       )
     ])
     error_message = "Supply at least one IPv4 network in canonical CIDR form with a prefix length of 8 through 32."
+  }
+}
+
+variable "openbao_source_cidr" {
+  description = "Verified OpenBao source IPv4 address in /32 notation for the PostgreSQL plugin connection."
+  type        = string
+  sensitive   = true
+  nullable    = false
+
+  validation {
+    condition     = can(cidrnetmask(var.openbao_source_cidr)) && endswith(var.openbao_source_cidr, "/32")
+    error_message = "Supply the verified OpenBao source IPv4 address with a /32 prefix."
+  }
+}
+
+variable "operator_source_cidr" {
+  description = "Approved operator IPv4 address in /32 notation for named PostgreSQL access."
+  type        = string
+  sensitive   = true
+  nullable    = false
+
+  validation {
+    condition     = can(cidrnetmask(var.operator_source_cidr)) && endswith(var.operator_source_cidr, "/32")
+    error_message = "Supply the approved operator IPv4 address with a /32 prefix."
   }
 }
 
@@ -172,14 +196,14 @@ variable "backup_nfs" {
   }
 }
 
-variable "backup_retention_full" {
-  description = "Number of full pgBackRest backups to keep. Older full backups expire with their differential backups and WAL."
+variable "backup_retention_days" {
+  description = "Minimum pgBackRest recovery window in days, subject to successful backups. Full backups can be kept longer to preserve the chain."
   type        = number
-  default     = 2
+  default     = 14
   nullable    = false
 
   validation {
-    condition     = var.backup_retention_full >= 1 && var.backup_retention_full <= 52 && floor(var.backup_retention_full) == var.backup_retention_full
-    error_message = "Supply a whole number of full backups from 1 through 52."
+    condition     = var.backup_retention_days >= 7 && var.backup_retention_days <= 365 && floor(var.backup_retention_days) == var.backup_retention_days
+    error_message = "Supply a whole-number recovery window from 7 through 365 days."
   }
 }

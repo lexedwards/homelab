@@ -93,6 +93,7 @@ flowchart LR
     kuma -->|"Polls health/readiness"| monitored
     pgclients -->|"Verified TLS"| postgres
     pgclients -->|"Fetches database password"| bao
+    bao -->|"Sets and rotates n8n password over TLS"| postgres
     postgres -.->|"pgBackRest backups / WAL"| nfs
     postgres -.->|"Certificate issuance / renewal"| certs
 ```
@@ -166,6 +167,7 @@ flowchart TB
             cw["RKE2 worker VM<br/>Worker runtime<br/>Defined; previous cluster retired"]
             collector["Collector VM<br/>Alloy<br/>Defined default placement"]
             grafana["Visualization VM<br/>Grafana<br/>Defined default placement"]
+            postgres["PostgreSQL VM<br/>Defined placement"]
             ha["Home Assistant / Zigbee integration<br/>Operator-confirmed; guest type unverified"]
             workstation["Arch Linux workstation<br/>GPU passthrough<br/>Operator-confirmed"]
         end
@@ -174,7 +176,6 @@ flowchart TB
             sw["RKE2 worker VM<br/>Worker runtime<br/>Defined; previous cluster retired"]
             warehouse["Warehouse VM / Docker Compose<br/>Mimir, Loki, Tempo<br/>Defined default placement"]
             images["Image Catalogue<br/>Defined VM templates; not applications"]
-            postgres["PostgreSQL VM<br/>Defined default placement"]
             jellyfin["Jellyfin<br/>Operator-confirmed; guest type unverified"]
             roon["Roon<br/>Operator-confirmed; guest type unverified"]
         end

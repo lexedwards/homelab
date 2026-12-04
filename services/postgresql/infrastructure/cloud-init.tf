@@ -21,8 +21,8 @@ locals {
     "/usr/local/lib/homelab-postgresql/backup-age.py" = {
       mode = "0644", source = "scripts/backup-age.py"
     }
-    "/usr/local/sbin/postgresql-app" = {
-      mode = "0755", source = "scripts/postgresql-app.py"
+    "/usr/local/share/homelab-postgresql/n8n-roles.sql" = {
+      mode = "0644", source = "config/n8n-roles.sql"
     }
     "/etc/systemd/system/postgresql-certificate-expiry.service" = {
       mode = "0644", source = "config/certificate-expiry.service"
@@ -59,20 +59,22 @@ locals {
     "${local.cluster_config}/pg_hba.conf" = {
       owner = "postgres:postgres", mode = "0640"
       content = templatefile("${path.module}/config/pg_hba.conf.tftpl", {
-        client_cidrs = local.client_cidrs
+        client_cidrs  = local.client_cidrs
+        openbao_cidr  = var.openbao_source_cidr
+        operator_cidr = var.operator_source_cidr
       })
     }
     "/etc/pgbackrest.conf" = {
       owner = "root:postgres", mode = "0640"
       content = templatefile("${path.module}/config/pgbackrest.conf.tftpl", {
         major          = local.postgresql_major
-        retention_full = var.backup_retention_full
+        retention_days = var.backup_retention_days
       })
     }
     "/etc/nftables.conf" = {
       owner = "root:root", mode = "0755"
       content = templatefile("${path.module}/config/nftables.conf.tftpl", {
-        client_cidrs = local.client_cidrs
+        client_cidrs = sort(tolist(setunion(var.approved_client_cidrs, toset([var.openbao_source_cidr, var.operator_source_cidr]))))
       })
     }
   }
@@ -127,7 +129,6 @@ locals {
       ["systemctl", "daemon-reload"],
       ["systemctl", "enable", "--now", "nftables.service"],
       ["systemctl", "enable", "--now", "postgresql-certificate-expiry.timer"],
-      ["systemctl", "enable", "--now", "postgresql-backup-full.timer", "postgresql-backup-diff.timer", "postgresql-backup-age.timer"],
     ]
   }
 }

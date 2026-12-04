@@ -118,3 +118,9 @@ output "primary_ipv4" {
   sensitive   = true
   value       = local.primary_ipv4
 }
+
+output "primary_mac" {
+  description = "Primary NIC address for the operator-managed DHCP reservation."
+  sensitive   = true
+  value       = proxmox_virtual_environment_vm.postgresql.network_device[0].mac_address
+}
