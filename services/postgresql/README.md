@@ -3,7 +3,8 @@
 A private, shared PostgreSQL server for homelab applications. It runs as one
 Debian 13 VM with the distribution's PostgreSQL 17 and pgBackRest packages.
 Each application gets its own login role and database. n8n is the first
-consumer. `infrastructure/` owns the VM and its first-boot configuration.
+consumer. `infrastructure/` owns the VM and first-boot configuration. `dns/`
+owns the private A record after DHCP reservation.
 
 This service has one instance. Replication, high availability, automatic
 failover, and an automated database provisioning platform are out of scope.
@@ -60,10 +61,10 @@ flowchart LR
 ## Provision the VM
 
 Confirm the reviewed Debian 13 amd64 template, node capacity, bridge,
-datastores, DHCP reservation, private DNS name, and firewall paths
-privately. This root does not change DNS or the UniFi firewall. It creates no
-public listener. If the template is on another node, confirm Proxmox supports
-copying its disks to the target datastore before applying the full clone.
+datastores, and firewall paths privately. This root does not change the UniFi
+firewall or create a public listener. If the template is on another node,
+confirm Proxmox supports copying its disks to the target datastore before
+applying the full clone.
 
 Leave the guest `vm_id` unset to let the provider request an available ID from
 Proxmox at creation. The assigned ID is unknown in the plan and recorded in
@@ -89,8 +90,7 @@ The source `template.vm_id` is always required.
    configuration. Run `make -C infrastructure plan`, review the saved plan, then
    apply that unchanged plan with `make -C infrastructure apply`.
 5. Use the protected `primary_mac` and `primary_ipv4` outputs to match the
-   DHCP lease to the new guest. Reserve its address and publish the private DNS
-   record before TLS enrollment. Verify `cloud-init status --wait` and key-only
+   DHCP lease to the new guest. Verify `cloud-init status --wait` and key-only
    SSH over the approved management path.
 
 Before installing packages, cloud-init writes:
@@ -112,13 +112,38 @@ The client networks and NFS locator are non-secret but private. They are
 rendered into cloud-init and are present in protected OpenTofu state. Keep them
 in local tfvars, not in Git.
 
+## Publish Private DNS
+
+The `dns/` root owns one A record in the existing private Technitium zone,
+not the zone itself. It does not read the VM state or require Proxmox
+credentials. Reserve the observed address in DHCP, then confirm the guest
+still reports it before entering it in the DNS inputs.
+
+1. Confirm the requested hostname has no existing record or other owner in
+   Technitium. Stop on a conflict; do not overwrite or adopt it as part of
+   deployment.
+2. Copy `dns/terraform.tfvars.example` to the ignored `dns/terraform.tfvars`.
+   Set the private zone, hostname, and reserved address. Supply
+   `TECHNITIUM_SERVER_URL` and `TECHNITIUM_API_TOKEN` through the approved
+   environment path. Use a token scoped to the existing zone.
+3. Run `make -C dns init` and `make -C dns validate`. From canonical `main`,
+   run `make -C dns plan` and review the saved plan. Expect only the A-record
+   creation. Apply that plan only under separate authorization.
+4. Query the private resolver from an approved client. Verify the A record
+   returns the reserved address before enrolling the certificate. Do not
+   publish the A record in public DNS.
+
+Keep the DNS state protected separately from the VM state. If the reservation
+changes, update the DNS record after verifying the new address. Removing the
+VM does not remove the record: plan record removal through `dns/` separately.
+
 ## Enroll and Verify TLS
 
 Use verified SSH. Keep the Certbot state, account key, certificate generations,
 and Cloudflare token under protected custody. No private key or token belongs in
 this repository, OpenTofu state, cloud-init, or shell arguments.
 
-1. Write the server's approved private DNS name to the root-owned
+1. Write the same private DNS name you verified above to the root-owned
    `/etc/postgresql-tls/domain` file with mode `0600`. Use one name, not a
    wildcard.
 2. Enroll a least-privilege Cloudflare DNS token for the approved zone in
