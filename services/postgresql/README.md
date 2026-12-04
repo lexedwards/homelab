@@ -402,25 +402,34 @@ enrollment, not the backup. Record the drill result in the tracker.
 
 ## Upgrades
 
-- **Minor releases:** install them with APT in an approved window, for example
+- **Minor releases:** in an approved window, run `sudo apt-get update`, then
   `sudo apt-get install --only-upgrade postgresql-19 pgbackrest`. This updates
   the existing cluster in place; a service restart drops connections briefly.
+  Check the running server version with
+  `sudo -u postgres psql -Atc 'SHOW server_version'`.
 - **Major releases:** plan them as a separate operation. Take and verify a fresh
-  full backup first. Install the new server package, run `pg_upgradecluster`,
+  full backup first. On the existing guest, add the target major's server, client
+  and JIT packages to the allowlist in `/etc/apt/preferences.d/postgresql-pgdg`.
+  Keep the current major and shared packages allowed during migration, and leave
+  all other PGDG packages blocked. Refresh APT indexes and check the target
+  candidate with `apt-cache policy` before installing it. Run `pg_upgradecluster`,
   update `pg1-path` in `/etc/pgbackrest.conf`, run
   `pgbackrest --stanza=main stanza-upgrade`, and take a new full backup. Check
   that the new cluster kept the `conf.d` settings and `pg_hba.conf`. Drop the old
-  cluster only after verification, then run the TLS hook again. Update the
-  `postgresql_major` local in `infrastructure/cloud-init.tf` and the unit names
-  in this README in the same change.
+  cluster only after verification. Remove the old major's packages from the
+  live allowlist once no longer needed, then run the TLS hook again. For new
+  guests, update `postgresql_major` in `infrastructure/cloud-init.tf`; the
+  bootstrap allowlist follows that value. Update the examples in this README
+  in the same change.
 
 Changing cloud-init does not update an existing guest. A snippet change can
 require VM replacement. Review the plan before applying it.
 
 For the first move from PostgreSQL 17 to 19, a fresh VM without a restore is
 appropriate only if the operator confirms the old cluster has no data to keep
-and no initialized backup repository needs to be carried forward. Keep the
-existing VM protected until the replacement is authorized. After replacement,
+and the intended backup directory is absent or empty. Preserve any repository
+already there and use a separate empty destination instead. Keep the existing
+VM protected until the replacement is authorized. After replacement,
 reserve the new lease, verify private DNS, re-enroll TLS and the operator
 login, then enroll the encrypted repository and verify a PostgreSQL 19
 backup and isolated restore. Do not restore a PostgreSQL 17 physical backup

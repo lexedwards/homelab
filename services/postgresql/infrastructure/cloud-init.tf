@@ -6,9 +6,6 @@ locals {
   # Written before package installation so the server package cannot start a
   # cluster or create it with unreviewed defaults.
   bootstrap_files = {
-    "/etc/apt/preferences.d/postgresql-pgdg" = {
-      mode = "0644", source = "config/pgdg.pref"
-    }
     "/etc/postgresql-common/createcluster.d/homelab.conf" = {
       mode = "0644", source = "config/createcluster.conf"
     }
@@ -126,7 +123,12 @@ locals {
     mounts = [
       ["${var.backup_nfs.server}:${var.backup_nfs.export}", "/mnt/pgbackrest", "nfs", "rw,hard,_netdev,nofail,noauto,x-systemd.automount,x-systemd.mount-timeout=30s", "0", "0"],
     ]
-    write_files = concat([
+    write_files = concat([{
+      path        = "/etc/apt/preferences.d/postgresql-pgdg"
+      owner       = "root:root"
+      permissions = "0644"
+      content     = templatefile("${path.module}/config/pgdg.pref.tftpl", { major = local.postgresql_major })
+      }], [
       for destination, asset in local.bootstrap_files : {
         path        = destination
         owner       = "root:root"
