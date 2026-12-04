@@ -403,10 +403,8 @@ enrollment, not the backup. Record the drill result in the tracker.
   `postgresql_major` local in `infrastructure/cloud-init.tf` and the unit names
   in this README in the same change.
 
-An edit to cloud-init content recreates the snippet at the same Proxmox volume
-path without replacing the VM. The VM uses that stable path and waits for the
-upload when it is first created. Updating the snippet does not rerun cloud-init
-or change the configuration inside a running guest.
+Changing cloud-init does not update an existing guest. A snippet change can
+require VM replacement. Review the plan before applying it.
 
 ## Data Ownership and Replacement
 
