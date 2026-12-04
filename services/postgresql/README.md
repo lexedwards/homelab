@@ -3,7 +3,8 @@
 A private, shared PostgreSQL server for homelab applications. It runs as one
 Debian 13 VM with the distribution's PostgreSQL 17 and pgBackRest packages.
 Each application gets its own login role and database. n8n is the first
-consumer. `infrastructure/` owns the VM and its first-boot configuration.
+consumer. `infrastructure/` owns the VM, its first-boot configuration, and its
+private A record in Technitium.
 
 This service has one instance. Replication, high availability, automatic
 failover, and an automated database provisioning platform are out of scope.
@@ -38,6 +39,7 @@ flowchart LR
 | Proxmox node and VM disk | Runtime | The database is unavailable. Disk loss needs a restore. |
 | TrueNAS NFS export | Backup and recovery | Backups fail and WAL accumulates on the VM disk. Restore is impossible while it is down. |
 | Cloudflare DNS and Let's Encrypt | Renewal | Renewal fails. The installed certificate keeps working until it expires. |
+| Technitium API | Provisioning and maintenance | OpenTofu cannot plan or apply the service while the API is unavailable. |
 | OpenBao | Password issuance and rotation | Existing sessions continue. Fresh CSI mounts and password rotations need OpenBao. The server and local recovery do not. |
 | UniFi DHCP reservation and DNS name | Runtime | Clients cannot find or verify the server. |
 
@@ -60,10 +62,10 @@ flowchart LR
 ## Provision the VM
 
 Confirm the reviewed Debian 13 amd64 template, node capacity, bridge,
-datastores, DHCP reservation, private DNS name, and firewall paths
-privately. This root does not change DNS or the UniFi firewall. It creates no
-public listener. If the template is on another node, confirm Proxmox supports
-copying its disks to the target datastore before applying the full clone.
+datastores, and firewall paths privately. This root does not change the UniFi
+firewall or create a public listener. If the template is on another node,
+confirm Proxmox supports copying its disks to the target datastore before
+applying the full clone.
 
 Leave the guest `vm_id` unset to let the provider request an available ID from
 Proxmox at creation. The assigned ID is unknown in the plan and recorded in
@@ -77,6 +79,9 @@ The source `template.vm_id` is always required.
    all-squash mapping to that user avoids UID drift on a replacement VM.
 2. Copy `infrastructure/terraform.tfvars.example` to the ignored
    `infrastructure/terraform.tfvars` and supply the approved inputs.
+   Set `dns_name` below `dns_zone`. Confirm the hostname has no existing record
+   or other owner in Technitium. Stop on a conflict; do not overwrite or adopt
+   it as part of deployment.
    `approved_client_cidrs` lists approved application source networks.
    `openbao_source_cidr` and `operator_source_cidr` are verified single-host
    sources for the plugin and named operator. The guest firewall uses their
@@ -85,13 +90,23 @@ The source `template.vm_id` is always required.
 3. Run `make -C infrastructure init` and `make -C infrastructure validate` from
    this directory.
 4. For a separately authorised deployment from canonical `main`, supply
-   `PROXMOX_VE_API_TOKEN` and `PROXMOX_VE_SSH_PRIVATE_KEY` outside the
-   configuration. Run `make -C infrastructure plan`, review the saved plan, then
-   apply that unchanged plan with `make -C infrastructure apply`.
+   `PROXMOX_VE_API_TOKEN`, `PROXMOX_VE_SSH_PRIVATE_KEY`, and
+   `TECHNITIUM_API_TOKEN` through the approved environment paths. Use a DNS
+   token scoped to the existing zone. Set `technitium_server_url` to the
+   verified HTTPS origin, or set `TF_VAR_technitium_server_url` from the
+   `TECHNITIUM_SERVER_URL` provided by the credential helper. When the API uses
+   a private CA, set `TECHNITIUM_CACERT` or `TECHNITIUM_CAPATH` to its trusted CA
+   file or directory. Do not disable verification or fall back to HTTP.
+   Run `make -C infrastructure plan` and review the saved plan. An initial apply
+   creates the VM, its snippet, and its private A record. The provider obtains
+   the record's value from the guest's primary DHCP lease after boot.
+   Apply that unchanged plan with `make -C infrastructure apply`.
 5. Use the protected `primary_mac` and `primary_ipv4` outputs to match the
-   DHCP lease to the new guest. Reserve its address and publish the private DNS
-   record before TLS enrollment. Verify `cloud-init status --wait` and key-only
-   SSH over the approved management path.
+   DHCP lease to the new guest. Verify `cloud-init status --wait` and key-only
+   SSH over the approved management path. Reserve the lease in DHCP to keep
+   the address stable. Query the private resolver from an approved client and
+   verify it returns the reserved address before enrolling TLS. Do not
+   publish a public A record.
 
 Before installing packages, cloud-init writes:
 
@@ -112,13 +127,19 @@ The client networks and NFS locator are non-secret but private. They are
 rendered into cloud-init and are present in protected OpenTofu state. Keep them
 in local tfvars, not in Git.
 
+Run plan, show, and apply in a private operator terminal or capture their
+output in files readable only by the operator. The DNS provider can print
+the record ID, including the private zone, hostname, and address, in ordinary
+progress output even when inputs are marked sensitive. Do not send raw output,
+plans, state, or logs to CI, Git, or the issue tracker.
+
 ## Enroll and Verify TLS
 
 Use verified SSH. Keep the Certbot state, account key, certificate generations,
 and Cloudflare token under protected custody. No private key or token belongs in
 this repository, OpenTofu state, cloud-init, or shell arguments.
 
-1. Write the server's approved private DNS name to the root-owned
+1. Write the same private DNS name you verified above to the root-owned
    `/etc/postgresql-tls/domain` file with mode `0600`. Use one name, not a
    wildcard.
 2. Enroll a least-privilege Cloudflare DNS token for the approved zone in
