@@ -1,5 +1,5 @@
 locals {
-  postgresql_major = "17"
+  postgresql_major = "19"
   cluster_config   = "/etc/postgresql/${local.postgresql_major}/main"
   client_cidrs     = sort(tolist(var.approved_client_cidrs))
 
@@ -98,6 +98,15 @@ locals {
       sudo                = "ALL=(ALL) NOPASSWD:ALL"
     }]
     package_update = true
+    apt = {
+      preserve_sources_list = true
+      sources = {
+        postgresql = {
+          source = "deb [signed-by=$KEY_FILE] https://apt.postgresql.org/pub/repos/apt trixie-pgdg main"
+          key    = file("${path.module}/config/postgresql-signing-key.asc")
+        }
+      }
+    }
     packages = [
       "ca-certificates",
       "certbot",
@@ -114,7 +123,12 @@ locals {
     mounts = [
       ["${var.backup_nfs.server}:${var.backup_nfs.export}", "/mnt/pgbackrest", "nfs", "rw,hard,_netdev,nofail,noauto,x-systemd.automount,x-systemd.mount-timeout=30s", "0", "0"],
     ]
-    write_files = concat([
+    write_files = concat([{
+      path        = "/etc/apt/preferences.d/postgresql-pgdg"
+      owner       = "root:root"
+      permissions = "0644"
+      content     = templatefile("${path.module}/config/pgdg.pref.tftpl", { major = local.postgresql_major })
+      }], [
       for destination, asset in local.bootstrap_files : {
         path        = destination
         owner       = "root:root"
