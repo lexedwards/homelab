@@ -20,11 +20,13 @@ resource "proxmox_virtual_environment_file" "cloud_init" {
 
   source_raw {
     data      = data.cloudinit_config.postgresql.rendered
-    file_name = "postgresql-cloud-config.yaml"
+    file_name = local.cloud_init_file_name
   }
 }
 
 resource "proxmox_virtual_environment_vm" "postgresql" {
+  depends_on = [proxmox_virtual_environment_file.cloud_init]
+
   name        = "postgresql"
   description = "Shared private PostgreSQL server managed by OpenTofu."
   tags        = ["iac", "postgresql"]
@@ -86,7 +88,7 @@ resource "proxmox_virtual_environment_vm" "postgresql" {
 
   initialization {
     datastore_id      = var.target.vm_datastore_id
-    user_data_file_id = proxmox_virtual_environment_file.cloud_init.id
+    user_data_file_id = "${var.target.snippet_datastore_id}:snippets/${local.cloud_init_file_name}"
 
     ip_config {
       ipv4 {
@@ -121,6 +123,8 @@ resource "proxmox_virtual_environment_vm" "postgresql" {
 }
 
 locals {
+  cloud_init_file_name = "postgresql-cloud-config.yaml"
+
   primary_nic_index = try(index(
     [for mac in proxmox_virtual_environment_vm.postgresql.mac_addresses : lower(mac)],
     lower(proxmox_virtual_environment_vm.postgresql.network_device[0].mac_address),
