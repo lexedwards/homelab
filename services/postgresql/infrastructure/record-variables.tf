@@ -1,3 +1,15 @@
+variable "technitium_server_url" {
+  description = "Verified HTTPS origin for the private Technitium API. Inject the token separately with TECHNITIUM_API_TOKEN."
+  type        = string
+  sensitive   = true
+  nullable    = false
+
+  validation {
+    condition     = can(regex("^https://[A-Za-z0-9.-]+(:[0-9]+)?/?$", var.technitium_server_url))
+    error_message = "Supply a Technitium HTTPS origin without credentials, a path, a query, or a fragment."
+  }
+}
+
 variable "dns_zone" {
   description = "Existing private Technitium zone. This root does not manage the zone."
   type        = string

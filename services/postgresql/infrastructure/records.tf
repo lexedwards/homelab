@@ -1,5 +1,5 @@
 provider "technitium" {
-  server_url      = ""
+  server_url      = var.technitium_server_url
   skip_tls_verify = false
 }
 

@@ -90,10 +90,14 @@ The source `template.vm_id` is always required.
 3. Run `make -C infrastructure init` and `make -C infrastructure validate` from
    this directory.
 4. For a separately authorised deployment from canonical `main`, supply
-   `PROXMOX_VE_API_TOKEN`, `PROXMOX_VE_SSH_PRIVATE_KEY`,
-   `TECHNITIUM_SERVER_URL`, and `TECHNITIUM_API_TOKEN` through the approved
-   environment paths. Use a DNS token scoped to the existing zone. Run
-   `make -C infrastructure plan` and review the saved plan. An initial apply
+   `PROXMOX_VE_API_TOKEN`, `PROXMOX_VE_SSH_PRIVATE_KEY`, and
+   `TECHNITIUM_API_TOKEN` through the approved environment paths. Use a DNS
+   token scoped to the existing zone. Set `technitium_server_url` to the
+   verified HTTPS origin, or set `TF_VAR_technitium_server_url` from the
+   `TECHNITIUM_SERVER_URL` provided by the credential helper. When the API uses
+   a private CA, set `TECHNITIUM_CACERT` or `TECHNITIUM_CAPATH` to its trusted CA
+   file or directory. Do not disable verification or fall back to HTTP.
+   Run `make -C infrastructure plan` and review the saved plan. An initial apply
    creates the VM, its snippet, and its private A record. The provider obtains
    the record's value from the guest's primary DHCP lease after boot.
    Apply that unchanged plan with `make -C infrastructure apply`.
@@ -122,6 +126,12 @@ key is enrolled and the first full backup succeeds.
 The client networks and NFS locator are non-secret but private. They are
 rendered into cloud-init and are present in protected OpenTofu state. Keep them
 in local tfvars, not in Git.
+
+Run plan, show, and apply in a private operator terminal or capture their
+output in files readable only by the operator. The DNS provider can print
+the record ID, including the private zone, hostname, and address, in ordinary
+progress output even when inputs are marked sensitive. Do not send raw output,
+plans, state, or logs to CI, Git, or the issue tracker.
 
 ## Enroll and Verify TLS
 
