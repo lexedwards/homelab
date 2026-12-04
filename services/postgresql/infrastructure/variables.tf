@@ -30,9 +30,9 @@ variable "proxmox_ssh_username" {
 }
 
 variable "target" {
-  description = "Approved VM node, SSH endpoint, local datastores, bridge, and optional VLAN tag. The node defaults to compute to keep it separate from its TrueNAS backup destination."
+  description = "Approved VM node, SSH endpoint, local datastores, bridge, and optional VLAN tag."
   type = object({
-    node_name            = optional(string, "compute")
+    node_name            = string
     ssh_address          = string
     snippet_datastore_id = string
     vm_datastore_id      = string
@@ -43,7 +43,7 @@ variable "target" {
 
   validation {
     condition = try(
-      var.target.node_name == "compute" &&
+      contains(["compute", "store"], var.target.node_name) &&
       can(regex("^[A-Za-z0-9.-]+$", var.target.ssh_address)) &&
       alltrue([
         for value in [var.target.snippet_datastore_id, var.target.vm_datastore_id, var.target.vm_bridge] :
@@ -54,7 +54,7 @@ variable "target" {
       )),
       false,
     )
-    error_message = "Use compute so the VM is separate from TrueNAS on store. Supply a valid SSH host, the required datastores and bridge, and a null or 1-4094 VLAN tag."
+    error_message = "Select compute or store, and supply a valid SSH host, the required datastores and bridge, and a null or 1-4094 VLAN tag."
   }
 }
 

@@ -17,7 +17,7 @@ flowchart LR
     end
     operator["Operator workstation"]
     bao["OpenBao<br/>PostgreSQL database secrets engine"]
-    subgraph vm["PostgreSQL VM on compute"]
+    subgraph vm["PostgreSQL VM on store"]
         nft["nftables<br/>Port allow-list"]
         pg["PostgreSQL 17<br/>TLS + SCRAM, pg_hba sameuser"]
         pgbr["pgBackRest<br/>WAL archive, full + diff backups"]
@@ -43,8 +43,10 @@ flowchart LR
 
 ## Recommended Defaults
 
-- Place the VM disk on local storage on `compute`. Keep its backup repository
-  on TrueNAS on `store`, so loss of `compute` does not destroy both copies.
+- Use local VM storage on `store` and a separate backup repository on TrueNAS.
+  Both run on `store`: the repository is separate from the VM disk, not from
+  the host. Loss of `store` can make both unavailable. Use `compute` instead
+  if the VM and backups must be on different hosts.
 - 2 cores, 4096 MiB of memory, and a 64 GiB disk (`vm_size`). The server uses a
   quarter of the memory for `shared_buffers`.
 - Debian packages only: `postgresql-17`, `postgresql-common`, and `pgbackrest`.
@@ -60,7 +62,8 @@ flowchart LR
 Confirm the reviewed Debian 13 amd64 template, node capacity, bridge,
 datastores, unique VM ID, DHCP reservation, private DNS name, and firewall paths
 privately. This root does not change DNS or the UniFi firewall. It creates no
-public listener.
+public listener. If the template is on another node, confirm Proxmox supports
+copying its disks to the target datastore before applying the full clone.
 
 1. Prepare the NFS export on TrueNAS. Allow only this VM's address. It must be
    writable by the guest's `postgres` user. Debian allocates that UID when the
@@ -416,8 +419,9 @@ unrehearsed.
 
 ## Remaining Risk
 
-- The VM on `compute` and the encrypted backup on TrueNAS on `store` still
-  share the site. This design does not cover loss of both hosts or the site.
+- The VM and the encrypted TrueNAS backup share `store`. A VM disk failure and
+  a host failure have different recovery paths. Loss of `store` can take both
+  offline; there is no off-host PostgreSQL copy in this design.
 - A long NFS outage lets WAL fill the VM disk. Watch `pg_stat_archiver` and disk
   use.
 - Backup alerts are local systemd failures until external monitoring watches them.

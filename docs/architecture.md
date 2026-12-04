@@ -167,12 +167,12 @@ flowchart TB
             cw["RKE2 worker VM<br/>Worker runtime<br/>Defined; previous cluster retired"]
             collector["Collector VM<br/>Alloy<br/>Defined default placement"]
             grafana["Visualization VM<br/>Grafana<br/>Defined default placement"]
-            postgres["PostgreSQL VM<br/>Defined placement"]
             ha["Home Assistant / Zigbee integration<br/>Operator-confirmed; guest type unverified"]
             workstation["Arch Linux workstation<br/>GPU passthrough<br/>Operator-confirmed"]
         end
         subgraph store["store — physical Proxmox host"]
             storage["TrueNAS VM / NFS / SMB<br/>Kubernetes volumes, Jellyfin media, Roon music<br/>Placement recorded"]
+            postgres["PostgreSQL VM<br/>Defined placement"]
             sw["RKE2 worker VM<br/>Worker runtime<br/>Defined; previous cluster retired"]
             warehouse["Warehouse VM / Docker Compose<br/>Mimir, Loki, Tempo<br/>Defined default placement"]
             images["Image Catalogue<br/>Defined VM templates; not applications"]
