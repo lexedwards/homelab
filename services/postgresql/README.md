@@ -3,8 +3,8 @@
 A private, shared PostgreSQL server for homelab applications. It runs as one
 Debian 13 VM with the distribution's PostgreSQL 17 and pgBackRest packages.
 Each application gets its own login role and database. n8n is the first
-consumer. `infrastructure/` owns the VM and first-boot configuration. `dns/`
-owns the private A record after DHCP reservation.
+consumer. `infrastructure/` owns the VM, its first-boot configuration, and its
+private A record in Technitium.
 
 This service has one instance. Replication, high availability, automatic
 failover, and an automated database provisioning platform are out of scope.
@@ -39,6 +39,7 @@ flowchart LR
 | Proxmox node and VM disk | Runtime | The database is unavailable. Disk loss needs a restore. |
 | TrueNAS NFS export | Backup and recovery | Backups fail and WAL accumulates on the VM disk. Restore is impossible while it is down. |
 | Cloudflare DNS and Let's Encrypt | Renewal | Renewal fails. The installed certificate keeps working until it expires. |
+| Technitium API | Provisioning and maintenance | OpenTofu cannot plan or apply the service while the API is unavailable. |
 | OpenBao | Password issuance and rotation | Existing sessions continue. Fresh CSI mounts and password rotations need OpenBao. The server and local recovery do not. |
 | UniFi DHCP reservation and DNS name | Runtime | Clients cannot find or verify the server. |
 
@@ -78,6 +79,9 @@ The source `template.vm_id` is always required.
    all-squash mapping to that user avoids UID drift on a replacement VM.
 2. Copy `infrastructure/terraform.tfvars.example` to the ignored
    `infrastructure/terraform.tfvars` and supply the approved inputs.
+   Set `dns_name` below `dns_zone`. Confirm the hostname has no existing record
+   or other owner in Technitium. Stop on a conflict; do not overwrite or adopt
+   it as part of deployment.
    `approved_client_cidrs` lists approved application source networks.
    `openbao_source_cidr` and `operator_source_cidr` are verified single-host
    sources for the plugin and named operator. The guest firewall uses their
@@ -86,12 +90,19 @@ The source `template.vm_id` is always required.
 3. Run `make -C infrastructure init` and `make -C infrastructure validate` from
    this directory.
 4. For a separately authorised deployment from canonical `main`, supply
-   `PROXMOX_VE_API_TOKEN` and `PROXMOX_VE_SSH_PRIVATE_KEY` outside the
-   configuration. Run `make -C infrastructure plan`, review the saved plan, then
-   apply that unchanged plan with `make -C infrastructure apply`.
+   `PROXMOX_VE_API_TOKEN`, `PROXMOX_VE_SSH_PRIVATE_KEY`,
+   `TECHNITIUM_SERVER_URL`, and `TECHNITIUM_API_TOKEN` through the approved
+   environment paths. Use a DNS token scoped to the existing zone. Run
+   `make -C infrastructure plan` and review the saved plan. An initial apply
+   creates the VM, its snippet, and its private A record. The provider obtains
+   the record's value from the guest's primary DHCP lease after boot.
+   Apply that unchanged plan with `make -C infrastructure apply`.
 5. Use the protected `primary_mac` and `primary_ipv4` outputs to match the
    DHCP lease to the new guest. Verify `cloud-init status --wait` and key-only
-   SSH over the approved management path.
+   SSH over the approved management path. Reserve the lease in DHCP to keep
+   the address stable. Query the private resolver from an approved client and
+   verify it returns the reserved address before enrolling TLS. Do not
+   publish a public A record.
 
 Before installing packages, cloud-init writes:
 
@@ -111,31 +122,6 @@ key is enrolled and the first full backup succeeds.
 The client networks and NFS locator are non-secret but private. They are
 rendered into cloud-init and are present in protected OpenTofu state. Keep them
 in local tfvars, not in Git.
-
-## Publish Private DNS
-
-The `dns/` root owns one A record in the existing private Technitium zone,
-not the zone itself. It does not read the VM state or require Proxmox
-credentials. Reserve the observed address in DHCP, then confirm the guest
-still reports it before entering it in the DNS inputs.
-
-1. Confirm the requested hostname has no existing record or other owner in
-   Technitium. Stop on a conflict; do not overwrite or adopt it as part of
-   deployment.
-2. Copy `dns/terraform.tfvars.example` to the ignored `dns/terraform.tfvars`.
-   Set the private zone, hostname, and reserved address. Supply
-   `TECHNITIUM_SERVER_URL` and `TECHNITIUM_API_TOKEN` through the approved
-   environment path. Use a token scoped to the existing zone.
-3. Run `make -C dns init` and `make -C dns validate`. From canonical `main`,
-   run `make -C dns plan` and review the saved plan. Expect only the A-record
-   creation. Apply that plan only under separate authorization.
-4. Query the private resolver from an approved client. Verify the A record
-   returns the reserved address before enrolling the certificate. Do not
-   publish the A record in public DNS.
-
-Keep the DNS state protected separately from the VM state. If the reservation
-changes, update the DNS record after verifying the new address. Removing the
-VM does not remove the record: plan record removal through `dns/` separately.
 
 ## Enroll and Verify TLS
 

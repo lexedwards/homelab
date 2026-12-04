@@ -23,22 +23,3 @@ variable "dns_name" {
     error_message = "Use a lowercase fully qualified DNS name below the existing private zone, without a trailing dot."
   }
 }
-
-variable "reserved_ipv4" {
-  description = "Confirmed private DHCP reservation for the PostgreSQL VM's primary NIC."
-  type        = string
-  sensitive   = true
-  nullable    = false
-
-  validation {
-    condition = try(
-      cidrhost("${var.reserved_ipv4}/32", 0) == var.reserved_ipv4 &&
-      anytrue([
-        for network in ["10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"] :
-        cidrcontains(network, var.reserved_ipv4)
-      ]),
-      false,
-    )
-    error_message = "The reserved DNS address must be a canonical private IPv4 address."
-  }
-}

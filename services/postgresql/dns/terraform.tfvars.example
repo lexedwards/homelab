@@ -1,8 +1,0 @@
-# Copy to terraform.tfvars. Supply the private name and confirmed DHCP
-# reservation. Do not commit the populated copy.
-
-# Authentication: inject TECHNITIUM_SERVER_URL and TECHNITIUM_API_TOKEN.
-
-# dns_zone      =
-# dns_name      =
-# reserved_ipv4 =

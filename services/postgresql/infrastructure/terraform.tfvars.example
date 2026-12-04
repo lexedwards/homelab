@@ -61,3 +61,12 @@
 
 # Optional
 # backup_retention_days = 14
+
+# -----------------------------------------------------------------------------
+# Private DNS
+# -----------------------------------------------------------------------------
+
+# Authentication: inject TECHNITIUM_SERVER_URL and TECHNITIUM_API_TOKEN.
+# Required
+# dns_zone =
+# dns_name =

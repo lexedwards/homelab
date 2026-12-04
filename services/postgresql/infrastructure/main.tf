@@ -114,7 +114,7 @@ locals {
 }
 
 output "primary_ipv4" {
-  description = "Observed DHCP lease of the VM's primary interface. A reservation, DNS name, and approved firewall paths are separate prerequisites."
+  description = "Observed DHCP lease used for the private A record. Reserve it in DHCP before enrolling TLS."
   sensitive   = true
   value       = local.primary_ipv4
 }

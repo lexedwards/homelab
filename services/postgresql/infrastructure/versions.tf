@@ -10,5 +10,9 @@ terraform {
       source  = "bpg/proxmox"
       version = "= 0.111.1"
     }
+    technitium = {
+      source  = "registry.terraform.io/darkhonor/technitium"
+      version = "= 1.3.0"
+    }
   }
 }
