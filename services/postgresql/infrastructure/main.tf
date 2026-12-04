@@ -61,7 +61,20 @@ resource "proxmox_virtual_environment_vm" "postgresql" {
     dedicated = var.vm_size.memory_mb
   }
 
+  bios          = "ovmf"
+  machine       = "q35"
   scsi_hardware = "virtio-scsi-single"
+
+  efi_disk {
+    datastore_id      = var.target.vm_datastore_id
+    file_format       = "raw"
+    pre_enrolled_keys = true
+    type              = "4m"
+  }
+
+  serial_device {
+    device = "socket"
+  }
 
   disk {
     datastore_id = var.target.vm_datastore_id
@@ -94,6 +107,11 @@ resource "proxmox_virtual_environment_vm" "postgresql" {
 
   lifecycle {
     prevent_destroy = true
+    ignore_changes = [
+      clone,
+      agent[0].wait_for_ip,
+      initialization[0].user_account,
+    ]
 
     precondition {
       condition     = var.vm_id == null || var.vm_id != var.template.vm_id

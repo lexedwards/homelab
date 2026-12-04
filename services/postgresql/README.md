@@ -70,7 +70,8 @@ applying the full clone.
 Leave the guest `vm_id` unset to let the provider request an available ID from
 Proxmox at creation. The assigned ID is unknown in the plan and recorded in
 OpenTofu state after creation. Set `vm_id` only when an unused ID is required.
-The source `template.vm_id` is always required.
+The source `template.vm_id` is always required. The VM explicitly preserves
+the Debian catalogue template's UEFI, Secure Boot, and serial console settings.
 
 1. Prepare the NFS export on TrueNAS. Allow only this VM's address. It must be
    writable by the guest's `postgres` user. Debian allocates that UID when the
@@ -430,6 +431,16 @@ credential reconciliation have been verified. This replacement path is
 unrehearsed.
 
 ## Troubleshooting
+
+If an interrupted apply leaves the expected VM running without a state
+binding, do not reuse the create plan. Check the VM's node, disk, primary NIC,
+and attached snippet against the reviewed plan. After separate authorization,
+import only that VM using the `<node>/<vm-id>` identity and inspect a fresh
+plan. The provider does not reconstruct clone provenance or guest-agent
+address wait settings from a running VM; this root uses those only when it
+creates the guest. Custom cloud-init user-data owns guest login, not the
+template's inherited Proxmox initialization user fields. Keep deletion
+protection on and stop if the recovery plan proposes VM changes.
 
 - **PostgreSQL does not start:** check `systemctl status postgresql@17-main` for
   an unmet condition. The managed certificate is probably missing; enroll TLS.
