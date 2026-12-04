@@ -96,7 +96,7 @@ resource "proxmox_virtual_environment_vm" "postgresql" {
     prevent_destroy = true
 
     precondition {
-      condition     = var.vm_id != var.template.vm_id
+      condition     = var.vm_id == null || var.vm_id != var.template.vm_id
       error_message = "The guest and source template must have different VM IDs."
     }
   }

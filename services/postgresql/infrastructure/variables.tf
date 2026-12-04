@@ -77,13 +77,13 @@ variable "template" {
 }
 
 variable "vm_id" {
-  description = "Approved and unused cluster-wide VM ID for the PostgreSQL guest."
+  description = "Optional unused cluster-wide VM ID for the PostgreSQL guest. Null lets the provider request an available ID from Proxmox at creation."
   type        = number
-  nullable    = false
+  default     = null
 
   validation {
-    condition     = var.vm_id >= 100 && var.vm_id <= 999999999 && floor(var.vm_id) == var.vm_id
-    error_message = "Supply a whole-number VM ID from 100 through 999999999."
+    condition     = var.vm_id == null ? true : var.vm_id >= 100 && var.vm_id <= 999999999 && floor(var.vm_id) == var.vm_id
+    error_message = "Omit the VM ID for automatic allocation, or supply a whole number from 100 through 999999999."
   }
 }
 
