@@ -1,11 +1,14 @@
 locals {
-  postgresql_major = "17"
+  postgresql_major = "19"
   cluster_config   = "/etc/postgresql/${local.postgresql_major}/main"
   client_cidrs     = sort(tolist(var.approved_client_cidrs))
 
   # Written before package installation so the server package cannot start a
   # cluster or create it with unreviewed defaults.
   bootstrap_files = {
+    "/etc/apt/preferences.d/postgresql-pgdg" = {
+      mode = "0644", source = "config/pgdg.pref"
+    }
     "/etc/postgresql-common/createcluster.d/homelab.conf" = {
       mode = "0644", source = "config/createcluster.conf"
     }
@@ -98,6 +101,15 @@ locals {
       sudo                = "ALL=(ALL) NOPASSWD:ALL"
     }]
     package_update = true
+    apt = {
+      preserve_sources_list = true
+      sources = {
+        postgresql = {
+          source = "deb [signed-by=$KEY_FILE] https://apt.postgresql.org/pub/repos/apt trixie-pgdg main"
+          key    = file("${path.module}/config/postgresql-signing-key.asc")
+        }
+      }
+    }
     packages = [
       "ca-certificates",
       "certbot",

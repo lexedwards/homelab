@@ -1,0 +1,7 @@
+Package: postgresql-19 postgresql-19-jit postgresql-client-19 postgresql-common postgresql-client-common libpq5 pgbackrest
+Pin: release n=trixie-pgdg
+Pin-Priority: 600
+
+Package: *
+Pin: release n=trixie-pgdg
+Pin-Priority: -1

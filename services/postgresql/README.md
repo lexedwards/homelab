@@ -1,7 +1,8 @@
 # PostgreSQL
 
 A private, shared PostgreSQL server for homelab applications. It runs as one
-Debian 13 VM with the distribution's PostgreSQL 17 and pgBackRest packages.
+Debian 13 VM with PostgreSQL 19 and pgBackRest from the PostgreSQL project's APT
+repository (PGDG).
 Each application gets its own login role and database. n8n is the first
 consumer. `infrastructure/` owns the VM, its first-boot configuration, and its
 private A record in Technitium.
@@ -20,7 +21,7 @@ flowchart LR
     bao["OpenBao<br/>PostgreSQL database secrets engine"]
     subgraph vm["PostgreSQL VM on store"]
         nft["nftables<br/>Port allow-list"]
-        pg["PostgreSQL 17<br/>TLS + SCRAM, pg_hba sameuser"]
+        pg["PostgreSQL 19<br/>TLS + SCRAM, pg_hba sameuser"]
         pgbr["pgBackRest<br/>WAL archive, full + diff backups"]
     end
     nfs[("TrueNAS NFS export<br/>pgBackRest repository")]
@@ -51,8 +52,9 @@ flowchart LR
   if the VM and backups must be on different hosts.
 - 2 cores, 4096 MiB of memory, and a 64 GiB disk (`vm_size`). The server uses a
   quarter of the memory for `shared_buffers`.
-- Debian packages only: `postgresql-17`, `postgresql-common`, and `pgbackrest`.
-  No third-party APT repository.
+- Use `postgresql-19`, not the unversioned `postgresql` metapackage. Routine
+  package updates stay on major version 19. PGDG also supplies pgBackRest and
+  the listed PostgreSQL dependencies; all other packages come from Debian.
 - A 14-day recovery window, a weekly full backup, and differential backups on
   the other nights. Continuous WAL archiving can recover more recent changes
   when the archive is current. The nightly schedule targets at most a day of
@@ -66,6 +68,11 @@ datastores, and firewall paths privately. This root does not change the UniFi
 firewall or create a public listener. If the template is on another node,
 confirm Proxmox supports copying its disks to the target datastore before
 applying the full clone.
+
+Cloud-init adds the [PGDG repository] with a repository-scoped public key
+(fingerprint `B97B0AFCAA1A47F044F244A07FCC7D46ACCC4CF8`). The APT preferences
+file allows only the PostgreSQL 19 server, client and JIT packages, their
+shared PostgreSQL dependencies, and pgBackRest from PGDG.
 
 Leave the guest `vm_id` unset to let the provider request an available ID from
 Proxmox at creation. The assigned ID is unknown in the plan and recorded in
@@ -164,7 +171,7 @@ this repository, OpenTofu state, cloud-init, or shell arguments.
 4. Start PostgreSQL and enable renewal:
 
    ```bash
-   sudo systemctl start postgresql@17-main.service
+   sudo systemctl start postgresql@19-main.service
    sudo systemctl enable --now certbot.timer
    ```
 
@@ -248,9 +255,9 @@ Use scoped Kubernetes egress policy and per-application login permissions as
 separate controls.
 
 To change the approved networks on an existing guest, update the tfvars for
-future guests, then edit `/etc/postgresql/17/main/pg_hba.conf` and
+future guests, then edit `/etc/postgresql/19/main/pg_hba.conf` and
 `/etc/nftables.conf` on the guest under an approved change. Apply them with
-`sudo systemctl reload postgresql@17-main.service` and
+`sudo systemctl reload postgresql@19-main.service` and
 `sudo systemctl reload nftables.service`. Changing cloud-init does not update an
 existing guest. Do not rerun first boot.
 
@@ -274,7 +281,7 @@ sudo -u postgres psql -X --file=/usr/local/share/homelab-postgresql/n8n-roles.sq
   sealed. Do not set a network password for `postgres`.
 - `n8n` owns only its database and application schema. It has no password
   until OpenBao sets one and cannot administer the server.
-- `openbao_n8n` can manage `n8n` but is not a superuser. PostgreSQL 17 requires
+- `openbao_n8n` can manage `n8n` but is not a superuser. PostgreSQL requires
   `CREATEROLE` and administration of the target role for the standard password
   change. This lets the plugin take control of the n8n login; it is not an
   isolation boundary from n8n data. Do not grant it other role memberships.
@@ -295,6 +302,10 @@ consumer: OpenBao schedules rotation as soon as the role exists. Use a bounded
 test role or an agreed initial period for onboarding, then verify the rollout
 before relying on recurrent rotation. The runtime credential is served from
 `database/static-creds/n8n`; there is no KV copy.
+
+Onboard n8n only after the installed PostgreSQL release is within
+[n8n's support window]. At the initial PostgreSQL 19 rollout, n8n lists 19.1 as
+the first supported 19 release. Apply that minor update before onboarding.
 
 The n8n service owns the Kubernetes service account, exact-path read policy,
 CSI mount, and Helm wiring. Do not give the workload permission to rotate
@@ -363,7 +374,7 @@ equal to the database size. Run it on a scratch VM instead when space is short.
      sudo -u postgres tee /var/lib/postgresql/restore-drill/postgresql.conf >/dev/null
    echo 'local all postgres peer' | sudo -u postgres tee /var/lib/postgresql/restore-drill/pg_hba.conf >/dev/null
    sudo -u postgres touch /var/lib/postgresql/restore-drill/pg_ident.conf
-   sudo -u postgres /usr/lib/postgresql/17/bin/pg_ctl -D /var/lib/postgresql/restore-drill \
+   sudo -u postgres /usr/lib/postgresql/19/bin/pg_ctl -D /var/lib/postgresql/restore-drill \
      -l /var/lib/postgresql/restore-drill.log -w -t 600 start
    ```
 
@@ -381,7 +392,7 @@ equal to the database size. Run it on a scratch VM instead when space is short.
 4. Stop and remove the drill instance:
 
    ```bash
-   sudo -u postgres /usr/lib/postgresql/17/bin/pg_ctl -D /var/lib/postgresql/restore-drill -m fast stop
+   sudo -u postgres /usr/lib/postgresql/19/bin/pg_ctl -D /var/lib/postgresql/restore-drill -m fast stop
    sudo rm -rf /var/lib/postgresql/restore-drill /var/lib/postgresql/restore-drill-socket /var/lib/postgresql/restore-drill.log
    ```
 
@@ -392,8 +403,8 @@ enrollment, not the backup. Record the drill result in the tracker.
 ## Upgrades
 
 - **Minor releases:** install them with APT in an approved window, for example
-  `sudo apt-get install --only-upgrade postgresql-17 pgbackrest`. The package
-  restarts the cluster, which drops connections briefly.
+  `sudo apt-get install --only-upgrade postgresql-19 pgbackrest`. This updates
+  the existing cluster in place; a service restart drops connections briefly.
 - **Major releases:** plan them as a separate operation. Take and verify a fresh
   full backup first. Install the new server package, run `pg_upgradecluster`,
   update `pg1-path` in `/etc/pgbackrest.conf`, run
@@ -406,12 +417,21 @@ enrollment, not the backup. Record the drill result in the tracker.
 Changing cloud-init does not update an existing guest. A snippet change can
 require VM replacement. Review the plan before applying it.
 
+For the first move from PostgreSQL 17 to 19, a fresh VM without a restore is
+appropriate only if the operator confirms the old cluster has no data to keep
+and no initialized backup repository needs to be carried forward. Keep the
+existing VM protected until the replacement is authorized. After replacement,
+reserve the new lease, verify private DNS, re-enroll TLS and the operator
+login, then enroll the encrypted repository and verify a PostgreSQL 19
+backup and isolated restore. Do not restore a PostgreSQL 17 physical backup
+into a PostgreSQL 19 cluster.
+
 ## Data Ownership and Replacement
 
 | Data | Location | Owner and recovery |
 | --- | --- | --- |
-| Database cluster | `/var/lib/postgresql/17/main` on the VM disk | pgBackRest backups and WAL on NFS |
-| Server configuration | `/etc/postgresql/17/main`, `/etc/pgbackrest.conf`, `/etc/nftables.conf` | Cloud-init on a new VM; local edits must be repeated |
+| Database cluster | `/var/lib/postgresql/19/main` on the VM disk | pgBackRest backups and WAL on NFS |
+| Server configuration | `/etc/postgresql/19/main`, `/etc/pgbackrest.conf`, `/etc/nftables.conf` | Cloud-init on a new VM; local edits must be repeated |
 | TLS state | `/etc/letsencrypt`, `/etc/postgresql-tls` | Re-enroll on a new VM |
 | Backup encryption passphrase | Proton Pass and protected guest config | Recover before the NFS restore |
 | Named operator password | Proton Pass | Verify or reset through the local peer path after restore |
@@ -426,7 +446,7 @@ starting the cluster. Never run a delta restore over an existing service:
 
 ```bash
 sudo -u postgres pgbackrest --stanza=main --delta restore
-sudo systemctl start postgresql@17-main.service
+sudo systemctl start postgresql@19-main.service
 ```
 
 The replacement must keep the same NFS ownership mapping and re-enroll the
@@ -445,13 +465,13 @@ address wait settings on import, so the plan can propose replacing the VM.
 Keep deletion protection enabled. Stop if the plan proposes VM changes and
 review any replacement separately.
 
-- **PostgreSQL does not start:** check `systemctl status postgresql@17-main` for
+- **PostgreSQL does not start:** check `systemctl status postgresql@19-main` for
   an unmet condition. The managed certificate is probably missing; enroll TLS.
 - **Cloud-init:** check `cloud-init status --long` and
   `/var/log/cloud-init-output.log`. Check `pg_lsclusters` for the cluster.
 - **Client is refused:** check its source address against the approved networks,
   `sudo nft list ruleset`, and the connection log in
-  `/var/log/postgresql/postgresql-17-main.log`. A `pg_hba.conf` rejection names
+  `/var/log/postgresql/postgresql-19-main.log`. A `pg_hba.conf` rejection names
   the matched line.
 - **Backups fail:** check that `/mnt/pgbackrest` mounts, that `postgres` can write
   to it, and the logs in `/var/log/pgbackrest/`.
@@ -468,3 +488,5 @@ review any replacement separately.
 - The restore and replacement paths are documented but not yet rehearsed.
 
 [PostgreSQL plugin]: https://openbao.org/docs/secrets/databases/postgresql/
+[PGDG repository]: https://www.postgresql.org/download/linux/debian/
+[n8n's support window]: https://docs.n8n.io/deploy/host-n8n/configure-n8n/choose-n8ns-database#supported-postgresql-versions
