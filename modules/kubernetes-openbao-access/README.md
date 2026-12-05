@@ -2,7 +2,9 @@
 
 Instantiate this shared module from the owning service's administrative
 authorization root. The caller supplies its namespace/account, exact KV-v2
-record/field mappings, published OpenBao endpoint and shared cluster auth contract.
+record/field or `database/static-creds/<role>` password mappings, published
+OpenBao endpoint and shared cluster auth contract. Policies cover the full
+response at each named path; field selection only controls what is mounted.
 The caller owns the resulting read policy, account-bound role, reviewer binding
 and SecretProviderClass. Namespace/account and workload resources remain caller-owned.
 

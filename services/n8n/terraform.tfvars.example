@@ -1,0 +1,45 @@
+# Copy to terraform.tfvars and assign the required values. Do not commit the
+# populated file. Keep the kubeconfig and OpenBao admin token outside tfvars.
+
+# -----------------------------------------------------------------------------
+# Provider
+# -----------------------------------------------------------------------------
+
+# Use VAULT_TOKEN for OpenBao administrative authorization.
+# Required
+# cluster_api = {
+#   kubeconfig_path =
+#   api_host        =
+# }
+# openbao = {
+#   endpoint    =
+#   auth_mount  =
+#   audience    =
+#   kv_api_path =
+# }
+
+# -----------------------------------------------------------------------------
+# Service
+# -----------------------------------------------------------------------------
+
+# Required
+# postgresql = {
+#   hostname =
+#   ipv4     =
+# }
+# storage_class_name =
+
+# Optional
+# storage_size            = "10Gi"
+# integration_https_cidrs = []
+# private_gateway         = null
+# private_gateway = {
+#   hostname           =
+#   name               =
+#   namespace          =
+#   listener           =
+#   proxy_namespace    =
+#   proxy_match_labels = {}
+# }
+# chart_archive = null
+# launch        = false

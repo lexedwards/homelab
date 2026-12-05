@@ -303,13 +303,14 @@ test role or an agreed initial period for onboarding, then verify the rollout
 before relying on recurrent rotation. The runtime credential is served from
 `database/static-creds/n8n`; there is no KV copy.
 
-Onboard n8n only after the installed PostgreSQL release is within
-[n8n's support window]. At the initial PostgreSQL 19 rollout, n8n lists 19.1 as
-the first supported 19 release. Apply that minor update before onboarding.
+The operator selected the deployed PostgreSQL 19 server for n8n. Verify a fresh
+TLS connection and successful n8n migrations before exposing the service.
+Check [n8n's support window] separately; local acceptance does not establish
+upstream support.
 
-The n8n service owns the Kubernetes service account, exact-path read policy,
-CSI mount, and Helm wiring. Do not give the workload permission to rotate
-passwords or administer the engine. Test a fresh verified TLS connection with
+The [n8n service](../n8n/README.md) owns the Kubernetes service account,
+exact-path read policy, CSI mount, and Helm wiring. Do not let the workload
+rotate passwords or administer the engine. Test a fresh verified TLS connection with
 the new password after rotation and controlled n8n pod replacement, and
 confirm the old password fails on a fresh connection.
 

@@ -127,7 +127,8 @@ Future consuming services declare repository-level
 `modules/kubernetes-openbao-access` in **their own roots**. Do not import modules
 under another service. Pass the shared auth mount,
 reviewer-role name, audience and service endpoint, plus their own namespace,
-account and exact record/field mappings. The module owns its policy, OpenBao role,
+account and exact record/field mappings. The module also accepts the password
+field from an exact `database/static-creds/<role>` path. It owns its policy, OpenBao role,
 reviewer binding and SecretProviderClass and returns the class reference. The
 caller owns its namespace/account and workload. Do not centralize application
 values or every service's access policy in the cluster root. Its
@@ -201,9 +202,10 @@ before the access module. No manual namespace/account creation is required.
 Review existing object names before applying and stop on an ownership conflict.
 Do not let each service reconcile the shared platform resources.
 
-Authorization is at the whole KV-v2 record path, **not an individual field**.
+Authorization is at the exact API path, **not an individual field**.
 `secret_key` selects the mounted field; it does not restrict what an issued token
-can read from that record. Put independently authorized values in separate records.
+can read in that endpoint's response. Put independently authorized KV values in
+separate records.
 No wildcard paths, list/write permissions or implicit parent-path access are
 generated. File mode is `0444` for non-root ordinary/Kata readers; that is readable
 by every process that can access the volume, not UID-exclusive access. Mount the
