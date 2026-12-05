@@ -1,0 +1,133 @@
+prometheus.exporter.postgres "database" {
+	data_source_names        = ["postgresql://alloy@/postgres?sslmode=disable&host=" + encoding.url_encode(sys.env("PGHOST"))]
+	disable_settings_metrics = true
+	enabled_collectors       = ["stat_database", "locks", "wal"]
+}
+
+prometheus.scrape "database" {
+	targets         = prometheus.exporter.postgres.database.targets
+	scrape_interval = "60s"
+	forward_to      = [prometheus.relabel.database.receiver]
+}
+
+prometheus.relabel "database" {
+	forward_to = [otelcol.receiver.prometheus.database.receiver]
+
+	rule {
+		source_labels = ["__name__"]
+		regex         = "pg_up|pg_stat_database_(numbackends|xact_commit|xact_rollback)|pg_locks_count|pg_wal_(segments|size_bytes)"
+		action        = "keep"
+	}
+
+	rule {
+		target_label = "instance"
+		replacement  = sys.env("POSTGRES_TELEMETRY_HOST")
+	}
+
+	rule {
+		target_label = "job"
+		replacement  = "postgresql"
+	}
+}
+
+otelcol.receiver.prometheus "database" {
+	output {
+		metrics = [otelcol.processor.transform.transaction_counters.input]
+	}
+}
+
+otelcol.processor.transform "transaction_counters" {
+	error_mode = "propagate"
+
+	metric_statements {
+		context    = "metric"
+		statements = [
+			`convert_gauge_to_sum("cumulative", true) where IsMatch(metric.name, "^pg_stat_database_xact_(commit|rollback)$")`,
+		]
+	}
+
+	output {
+		metrics = [otelcol.exporter.otlphttp.warehouse.input]
+	}
+}
+
+loki.source.file "database" {
+	targets       = [{__path__ = sys.env("POSTGRES_LOG_FILE"), node = sys.env("POSTGRES_TELEMETRY_HOST")}]
+	tail_from_end = true
+	forward_to    = [loki.process.database.receiver]
+}
+
+loki.process "database" {
+	forward_to = [otelcol.receiver.loki.database.receiver]
+
+	stage.regex {
+		expression = `^(?P<event_time>\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\.\d{3} UTC) \[\d+\] (?P<sqlstate>[0-9A-Z]{5}) (?P<severity>DEBUG|INFO|NOTICE|WARNING|ERROR|LOG|FATAL|PANIC):\s+(?P<event>connection authorized|disconnection|database system is ready to accept connections|checkpoint starting|checkpoint complete|could not archive file)?.*$`
+	}
+
+	stage.template {
+		source   = "message"
+		template = "{{ if .severity }}{{ .severity }} [{{ .sqlstate }}]{{ if .event }} {{ .event }}{{ end }}{{ else }}discard{{ end }}"
+	}
+
+	stage.drop {
+		source              = "message"
+		value               = "discard"
+		drop_counter_reason = "not_postgresql_primary_record"
+	}
+
+	stage.timestamp {
+		source            = "event_time"
+		format            = "2006-01-02 15:04:05.000 MST"
+		action_on_failure = "skip"
+	}
+
+	stage.output {
+		source = "message"
+	}
+}
+
+otelcol.receiver.loki "database" {
+	output {
+		logs = [otelcol.processor.transform.database_identity.input]
+	}
+}
+
+otelcol.processor.transform "database_identity" {
+	error_mode = "propagate"
+
+	log_statements {
+		context    = "log"
+		statements = [
+			`set(resource.attributes["service.name"], "postgresql")`,
+			`set(resource.attributes["host.name"], log.attributes["node"])`,
+			`delete_key(log.attributes, "node")`,
+			`delete_key(log.attributes, "loki.attribute.labels")`,
+		]
+	}
+
+	output {
+		logs = [otelcol.exporter.otlphttp.warehouse.input]
+	}
+}
+
+otelcol.exporter.otlphttp "warehouse" {
+	client {
+		endpoint = sys.env("POSTGRES_OTLP_HTTP_ENDPOINT")
+		timeout  = "5s"
+	}
+
+	sending_queue {
+		queue_size    = 100
+		num_consumers = 2
+
+		batch {
+			flush_timeout = "2s"
+			min_size      = 128
+			max_size      = 1024
+		}
+	}
+
+	retry_on_failure {
+		max_elapsed_time = "5m"
+	}
+}

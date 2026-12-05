@@ -2,6 +2,7 @@ locals {
   postgresql_major = "19"
   cluster_config   = "/etc/postgresql/${local.postgresql_major}/main"
   client_cidrs     = sort(tolist(var.approved_client_cidrs))
+  alloy_version    = "1.21.3-1"
 
   # Written before package installation so the server package cannot start a
   # cluster or create it with unreviewed defaults.
@@ -11,6 +12,9 @@ locals {
     }
     "/etc/systemd/system/postgresql@.service.d/homelab.conf" = {
       mode = "0644", source = "config/postgresql.service.conf"
+    }
+    "/etc/systemd/system/alloy.service.d/postgresql.conf" = {
+      mode = "0644", source = "config/alloy.service.conf"
     }
     "/etc/tmpfiles.d/postgresql-tls.conf" = {
       mode = "0644", source = "config/tmpfiles.conf"
@@ -23,6 +27,9 @@ locals {
     }
     "/usr/local/share/homelab-postgresql/n8n-roles.sql" = {
       mode = "0644", source = "config/n8n-roles.sql"
+    }
+    "/usr/local/share/homelab-postgresql/telemetry-role.sql" = {
+      mode = "0644", source = "config/telemetry-role.sql"
     }
     "/etc/systemd/system/postgresql-certificate-expiry.service" = {
       mode = "0644", source = "config/certificate-expiry.service"
@@ -56,6 +63,32 @@ locals {
   # Written after package installation: these replace package-created files or
   # need the postgres account.
   deferred_files = {
+    "/etc/alloy/config.alloy" = {
+      owner   = "root:alloy", mode = "0640"
+      content = file("${path.module}/config/postgresql.alloy")
+    }
+    "/etc/alloy/postgresql.env" = {
+      owner = "root:root", mode = "0600"
+      content = templatefile("${path.module}/config/alloy.env.tftpl", {
+        major    = local.postgresql_major
+        host     = var.dns_name
+        endpoint = var.telemetry_otlp_http_endpoint
+      })
+    }
+    "/etc/tmpfiles.d/postgresql-alloy.conf" = {
+      owner   = "root:root", mode = "0644"
+      content = "a+ /var/log/postgresql/postgresql-${local.postgresql_major}-main.log - - - - u:alloy:r--\n"
+    }
+    "/etc/logrotate.d/postgresql-common" = {
+      owner   = "root:root", mode = "0644"
+      content = file("${path.module}/config/postgresql.logrotate")
+    }
+    "/etc/systemd/system/postgresql-telemetry-role.service" = {
+      owner = "root:root", mode = "0644"
+      content = templatefile("${path.module}/config/telemetry-role.service.tftpl", {
+        major = local.postgresql_major
+      })
+    }
     "${local.cluster_config}/conf.d/homelab.conf" = {
       owner = "postgres:postgres", mode = "0644"
       content = templatefile("${path.module}/config/postgresql.conf.tftpl", {
@@ -101,6 +134,10 @@ locals {
     apt = {
       preserve_sources_list = true
       sources = {
+        grafana = {
+          source = "deb [signed-by=$KEY_FILE] https://apt.grafana.com stable main"
+          key    = file("${path.module}/config/grafana-signing-key.asc")
+        }
         postgresql = {
           source = "deb [signed-by=$KEY_FILE] https://apt.postgresql.org/pub/repos/apt trixie-pgdg main"
           key    = file("${path.module}/config/postgresql-signing-key.asc")
@@ -108,6 +145,7 @@ locals {
       }
     }
     packages = [
+      ["alloy", local.alloy_version],
       "ca-certificates",
       "certbot",
       "nfs-common",
@@ -128,6 +166,11 @@ locals {
       owner       = "root:root"
       permissions = "0644"
       content     = templatefile("${path.module}/config/pgdg.pref.tftpl", { major = local.postgresql_major })
+      }, {
+      path        = "/etc/apt/preferences.d/alloy"
+      owner       = "root:root"
+      permissions = "0644"
+      content     = templatefile("${path.module}/config/alloy.pref.tftpl", { version = local.alloy_version })
       }], [
       for destination, asset in local.bootstrap_files : {
         path        = destination
@@ -151,6 +194,8 @@ locals {
       ["systemctl", "enable", "--now", "nftables.service"],
       ["systemctl", "enable", "--now", "postgresql-certificate-expiry.timer", "postgresql-certificate-reconcile.timer"],
       ["systemctl", "start", "qemu-guest-agent.service"],
+      ["systemctl", "enable", "postgresql-telemetry-role.service"],
+      ["systemctl", "enable", "--now", "alloy.service"],
     ]
   }
 }

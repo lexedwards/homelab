@@ -72,3 +72,10 @@
 # technitium_server_url =
 # dns_zone =
 # dns_name =
+
+# -----------------------------------------------------------------------------
+# Telemetry
+# -----------------------------------------------------------------------------
+
+# Required: private OTLP HTTP collector origin.
+# telemetry_otlp_http_endpoint =
