@@ -47,3 +47,11 @@
 #   api_ipv4_addresses  = []
 #   allow_plaintext     = false
 # }
+# -----------------------------------------------------------------------------
+# Envoy Gateway controller — Optional
+# -----------------------------------------------------------------------------
+# envoy_gateway = null
+# envoy_gateway = {
+#   controller_archive =
+#   crds_archive       =
+# }
