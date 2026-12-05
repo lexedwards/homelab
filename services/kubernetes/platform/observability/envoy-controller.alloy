@@ -1,0 +1,44 @@
+discovery.kubernetes "envoy_gateway" {
+	role = "pod"
+
+	namespaces {
+		names = ["envoy-gateway-system"]
+	}
+
+	selectors {
+		role  = "pod"
+		label = "control-plane=envoy-gateway,app.kubernetes.io/name=gateway-helm,app.kubernetes.io/instance=envoy-gateway"
+	}
+}
+
+discovery.relabel "envoy_gateway" {
+	targets = discovery.kubernetes.envoy_gateway.targets
+
+	rule {
+		source_labels = ["__meta_kubernetes_pod_container_port_name"]
+		regex         = "metrics"
+		action        = "keep"
+	}
+
+	rule {
+		source_labels = ["__meta_kubernetes_pod_name"]
+		target_label  = "pod"
+	}
+}
+
+prometheus.scrape "envoy_gateway" {
+	targets         = discovery.relabel.envoy_gateway.output
+	job_name        = "integrations/envoy-gateway"
+	scrape_interval = "60s"
+	scrape_timeout  = "10s"
+	forward_to      = [prometheus.relabel.envoy_gateway.receiver]
+}
+
+prometheus.relabel "envoy_gateway" {
+	rule {
+		source_labels = ["__name__"]
+		regex         = "up|scrape_samples_scraped|process_start_time_seconds|controller_runtime_reconcile_.*|watchable_.*|status_update_.*|xds_snapshot_create_total|workqueue_.*"
+		action        = "keep"
+	}
+	forward_to = [otelcol.receiver.prometheus.warehouse.receiver]
+}

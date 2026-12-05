@@ -2,8 +2,17 @@ locals {
   observability_enabled = nonsensitive(var.observability != null)
   observability_chart   = jsondecode(file("${path.module}/../platform/observability/chart.json"))
   observability_base    = yamldecode(file("${path.module}/../platform/observability/values.yaml"))
+  envoy_metrics_enabled = local.observability_enabled && local.envoy_enabled
   observability_values = local.observability_enabled ? merge(local.observability_base, {
     cluster = { name = var.observability.cluster_name }
+    collectors = {
+      cluster = merge(local.observability_base.collectors.cluster, {
+        extraConfig = local.envoy_metrics_enabled ? join("\n", [
+          local.observability_base.collectors.cluster.extraConfig,
+          file("${path.module}/../platform/observability/envoy-controller.alloy"),
+        ]) : local.observability_base.collectors.cluster.extraConfig
+      })
+    }
     destinations = {
       warehouse = merge(local.observability_base.destinations.warehouse, {
         url = var.observability.warehouse_url
@@ -183,6 +192,36 @@ resource "kubernetes_network_policy_v1" "observability_state_metrics" {
   }
 }
 
+resource "kubernetes_network_policy_v1" "observability_envoy_metrics" {
+  count = local.envoy_metrics_enabled ? 1 : 0
+  metadata {
+    name      = "envoy-controller-metrics"
+    namespace = kubernetes_namespace_v1.observability[0].metadata[0].name
+  }
+  spec {
+    pod_selector { match_labels = { "homelab.io/telemetry-role" = "cluster" } }
+    policy_types = ["Egress"]
+    egress {
+      to {
+        namespace_selector {
+          match_labels = { "kubernetes.io/metadata.name" = kubernetes_namespace_v1.envoy_gateway[0].metadata[0].name }
+        }
+        pod_selector {
+          match_labels = {
+            "control-plane"              = "envoy-gateway"
+            "app.kubernetes.io/name"     = "gateway-helm"
+            "app.kubernetes.io/instance" = "envoy-gateway"
+          }
+        }
+      }
+      ports {
+        protocol = "TCP"
+        port     = "19001"
+      }
+    }
+  }
+}
+
 resource "kubernetes_network_policy_v1" "observability_export" {
   count = local.observability_enabled ? 1 : 0
   metadata {
@@ -229,6 +268,7 @@ resource "kubernetes_manifest" "observability_chart" {
     kubernetes_network_policy_v1.observability_api,
     kubernetes_network_policy_v1.observability_scrape,
     kubernetes_network_policy_v1.observability_state_metrics,
+    kubernetes_network_policy_v1.observability_envoy_metrics,
     kubernetes_network_policy_v1.observability_export,
     kubernetes_manifest.observability_api_identity,
     kubernetes_manifest.observability_node_identities,
