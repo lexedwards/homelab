@@ -47,8 +47,23 @@ It does not change Cilium or the RKE2 API endpoint.
    `envoy_gateway` inputs and supply the verified `cluster_api` connection.
    Inspect a fresh saved plan. It must add only the Envoy namespace, extension
    CRDs, and native `HelmChart`; it must not modify shared Gateway API
-   resources or other platform features. Apply only the unchanged plan.
-5. Verify that the extension CRDs are Established, the RKE2 Helm release
+   resources or other platform features.
+5. Immediately before each initial or recovery controller apply, use the
+   same verified cluster connection to confirm all three conditions:
+
+   - No `HelmChartConfig` named `envoy-gateway` exists in `kube-system`.
+     RKE2 can merge its values into the release without showing them in
+     the saved plan.
+   - No `GatewayClass` uses the pinned controller name
+     `gateway.envoyproxy.io/gatewayclass-controller`. A matching class could
+     let the controller activate an existing Gateway and create a load balancer.
+   - The `referencegrants.gateway.networking.k8s.io` CRD is Established,
+     belongs to the qualified Gateway API bundle (`v1.6.3`), and serves
+     `v1beta1`. Envoy requires that version at startup.
+
+   Stop if any condition fails or cannot be verified. Apply only the unchanged
+   saved plan after these checks pass.
+6. Verify that the extension CRDs are Established, the RKE2 Helm release
    succeeded, and the controller Deployment is Available. Confirm the
    controller has no external Service or Gateway listener before proceeding.
 
