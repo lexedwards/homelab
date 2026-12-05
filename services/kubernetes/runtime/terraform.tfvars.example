@@ -62,3 +62,7 @@
 #   pool    =
 #   address =
 # }
+#
+# Install the controller and CRDs only. An Issuer and Certificate are separate.
+# cert_manager_chart_archive = null
+# cert_manager_chart_archive =

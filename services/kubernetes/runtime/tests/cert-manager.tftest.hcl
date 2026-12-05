@@ -1,0 +1,33 @@
+mock_provider "kubernetes" {}
+mock_provider "vault" {}
+
+mock_provider "external" {}
+
+run "runtime_does_not_install_cert_manager_by_default" {
+  command = plan
+
+  assert {
+    condition     = length(kubernetes_namespace_v1.cert_manager) == 0 && length(kubernetes_manifest.cert_manager) == 0
+    error_message = "Certificate management must remain off until explicitly enabled."
+  }
+}
+
+run "cert_manager_requires_a_verified_connection" {
+  command = plan
+  variables {
+    cert_manager_chart_archive = "/synthetic/cert-manager.tgz"
+  }
+  expect_failures = [var.cert_manager_chart_archive]
+}
+
+run "cert_manager_refuses_an_unverified_chart_archive" {
+  command = plan
+  variables {
+    cluster_api = {
+      kubeconfig_path = "/synthetic/kubeconfig"
+      api_host        = "https://api.example.invalid:6443"
+    }
+    cert_manager_chart_archive = abspath("./tests/cert-manager.tftest.hcl")
+  }
+  expect_failures = [kubernetes_manifest.cert_manager[0]]
+}

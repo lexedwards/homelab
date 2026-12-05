@@ -117,8 +117,8 @@ enable public forwarding, TLS, DNS changes, or an additional proxy scrape.
 
 Application roots own their routes, backend Services, and access policies.
 Before attaching [n8n][n8n] through its `private_gateway` input, verify a
-separate HTTPS listener, trusted TLS, private DNS, LAN and tailnet reachability,
-and the application namespace's attachment permission.
+separate HTTPS listener, [trusted TLS][certificates], private DNS, LAN and tailnet
+reachability, and the application namespace's attachment permission.
 
 ## Upgrade and removal
 
@@ -132,6 +132,7 @@ Retain the Envoy CRDs until all of their consumers are gone. Reconcile through
 the owning runtime state and RKE2 Helm controller, not a second Helm release.
 
 [exposure]: SERVICE-EXPOSURE.md
+[certificates]: CERTIFICATES.md
 [fixture-namespaces]: examples/gateway-qualification-namespaces.yaml
 [fixture]: examples/gateway-qualification.yaml
 [n8n]: ../n8n/README.md

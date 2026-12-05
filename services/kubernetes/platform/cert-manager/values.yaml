@@ -1,0 +1,29 @@
+crds:
+  enabled: true
+  keep: true
+
+config:
+  apiVersion: controller.config.cert-manager.io/v1alpha1
+  kind: ControllerConfiguration
+  controllers: ["*", "-ingress-shim"]
+  gatewayAPI:
+    enabled: false
+
+global:
+  leaderElection:
+    namespace: cert-manager
+
+nodeSelector:
+  homelab.io/role: worker
+
+webhook:
+  nodeSelector:
+    homelab.io/role: worker
+
+cainjector:
+  nodeSelector:
+    homelab.io/role: worker
+
+startupapicheck:
+  nodeSelector:
+    homelab.io/role: worker
