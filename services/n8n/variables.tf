@@ -56,7 +56,7 @@ variable "storage_class_name" {
 }
 
 variable "storage_size" {
-  description = "Requested space for local n8n settings and workflow payload files."
+  description = "Requested space for retained workflow payload files."
   type        = string
   default     = "10Gi"
   nullable    = false

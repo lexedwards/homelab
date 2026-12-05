@@ -119,6 +119,7 @@ resource "helm_release" "n8n" {
   chart       = var.chart_archive
   version     = "2.0.0"
   values      = [file("${path.module}/values.yaml"), yamlencode(local.chart_configuration)]
+  atomic      = true
   wait        = true
   timeout     = 600
   max_history = 5

@@ -8,9 +8,10 @@ Redis, a Gateway, or a public endpoint.
 ## Prepare
 
 1. Confirm the Kubernetes API, [OpenBao CSI platform][csi], and a StorageClass
-   with the `Retain` policy. The application identity must be able to write to
-   the volume. For NFS, check the [backend ownership guidance][nfs]; do not
-   relax root-squash or make the export world-writable to fix permissions.
+   with the `Retain` policy. The workload schedules only on workers that the
+   platform labels `secrets-ready`. The application identity must be able to
+   write to the volume. For NFS, check the [backend ownership guidance][nfs];
+   do not relax root-squash or make the export world-writable to fix permissions.
 2. Confirm the PostgreSQL `n8n` login owns only its application database and
    OpenBao serves its password at `database/static-creds/n8n`. Use the deployed
    PostgreSQL 19 server. Verify TLS and migrations before routing traffic; local
@@ -81,12 +82,21 @@ By default, egress permits cluster DNS and the PostgreSQL destination. Supply
 approved HTTPS destination CIDRs for polling integrations, then verify the
 effective Cilium policy. No Service exposes the task broker.
 
+If the first install fails readiness, Helm tries to remove only the failed
+release and its release history. Check that it is gone before retrying. The
+namespace, claim, and OpenBao access are not managed by Helm and stay in place.
+PostgreSQL changes are not rolled back. Inspect migrations and fix the startup
+failure before reviewing a fresh plan. If Helm could not finish cleanup, stop
+and inspect release ownership rather than deleting Helm history or stored data
+to force a retry.
+
 ## Data and operations
 
 | Data | Owner and recovery |
 | --- | --- |
 | Workflows, account data, encrypted credentials, execution metadata | Shared PostgreSQL via pgBackRest |
-| Local settings and filesystem payloads | n8n claim on a retained volume; `Retain` is not a backup |
+| Filesystem payloads | Dedicated n8n claim on a retained volume; `Retain` is not a backup |
+| Local settings | Ephemeral pod volume. n8n writes a copy of the encryption key here; the claim is mounted separately for payloads only |
 | Credential encryption key | OpenBao and independent custody; restore the original key with the database |
 | Runner token and database password | OpenBao; reconcile access separately from database restore |
 
@@ -105,7 +115,9 @@ A CSI refresh or a surviving connection does not prove reload.
 
 Before upgrading, back up the database, original key, and payload volume.
 Reverify the chart signature, archive pin, rendered mounts, and database
-readiness. Helm rollback does not undo migrations or restore volume contents.
+readiness. Helm may roll back Kubernetes resources on a failed upgrade, but
+cannot undo migrations or restore volume contents. Check database compatibility
+before returning the service to clients.
 Do not delete the namespace or claim to retry a failed release. Recovery is
 unverified until a drill restores the database, matching key, and payloads
 together.

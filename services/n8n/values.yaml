@@ -24,10 +24,23 @@ taskRunners:
     existingSecret: replaced-by-post-renderer
 
 persistence:
-  enabled: true
-  existingClaim: n8n-data
-  accessModes:
-    - ReadWriteOnce
+  enabled: false
+
+extraVolumes:
+  - name: payloads
+    persistentVolumeClaim:
+      claimName: n8n-data
+
+extraVolumeMounts:
+  - name: payloads
+    mountPath: /var/lib/n8n/payloads
+
+strategy:
+  type: Recreate
+
+nodeSelector:
+  homelab.io/role: worker
+  homelab.node-restriction.kubernetes.io/secrets-ready: "true"
 
 serviceAccount:
   create: false
@@ -42,6 +55,7 @@ networkPolicy:
 env:
   main:
     N8N_DEFAULT_BINARY_DATA_MODE: filesystem
+    N8N_BINARY_DATA_STORAGE_PATH: /var/lib/n8n/payloads
     N8N_COMMUNITY_PACKAGES_ENABLED: false
 
 executions:
