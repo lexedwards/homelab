@@ -104,6 +104,11 @@ metrics ports. This covers joined cluster nodes, not arbitrary external hosts.
 Exact-address policies still bound DNS and warehouse export. Do not enable a
 cluster-wide CIDR matching mode or add broad egress to repair these paths.
 
+When the [Envoy Gateway controller](GATEWAY.md) is enabled, the cluster
+collector also scrapes the controller pods on TCP 19001. A separate
+egress policy allows only that collector to use this scrape path. This
+does not enable general annotation discovery or scrape Envoy proxy pods.
+
 Node discovery uses verified kubelet CA and IP identity. The pinned chart's
 experimental component-replacement interface removes its default TLS bypass.
 Chart upgrades require rerendering and revalidation of all three replacements.

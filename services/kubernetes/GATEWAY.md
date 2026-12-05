@@ -45,9 +45,10 @@ It does not change Cilium or the RKE2 API endpoint.
 4. For a separately authorised apply, use the canonical `main` runtime
    root and its existing state. Add the absolute chart paths to the ignored
    `envoy_gateway` inputs and supply the verified `cluster_api` connection.
-   Inspect a fresh saved plan. It must add only the Envoy namespace, extension
-   CRDs, and native `HelmChart`; it must not modify shared Gateway API
-   resources or other platform features.
+   Inspect a fresh saved plan. Expect the Envoy namespace, extension CRDs,
+   and native `HelmChart`. If `observability` is enabled, also expect an Alloy
+   chart update and a collector egress policy for controller metrics. Reject
+   changes to shared Gateway API resources or unrelated platform features.
 5. Immediately before each initial or recovery controller apply, use the
    same verified cluster connection to confirm all three conditions:
 
@@ -66,6 +67,10 @@ It does not change Cilium or the RKE2 API endpoint.
 6. Verify that the extension CRDs are Established, the RKE2 Helm release
    succeeded, and the controller Deployment is Available. Confirm the
    controller has no external Service or Gateway listener before proceeding.
+   With observability enabled, confirm Alloy's controller target is healthy
+   and the warehouse receives `up{job="integrations/envoy-gateway"}` and
+   controller metrics. Pod logs and events use the existing collection path.
+   Proxy and request metrics need their own scrape when a listener is added.
 
 ## Publish a private listener
 
