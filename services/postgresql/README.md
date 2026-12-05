@@ -261,8 +261,9 @@ A client can connect only when all of these hold:
 
 The `postgres` superuser has no password and is rejected on every network path.
 The `alloy` monitoring login is also local-only. It uses peer authentication
-against the `postgres` database, with `pg_read_all_stats` and permission to list
-WAL segment sizes. There are no replication entries.
+against the `postgres` database. It reads the public statistics views and can
+list WAL segment sizes. It cannot read other sessions' query text. There are no
+replication entries.
 
 If Cilium masquerades pod egress, PostgreSQL sees the node address. Verify the
 observed source on each eligible worker. A source IP does not identify a pod.
@@ -380,9 +381,10 @@ approved test connection produces a `connection authorized` event. Exported
 logs contain the timestamp, severity, SQLSTATE, and a short description for
 recognized events. They do not contain full messages, SQL, parameters, or
 continuation lines. Use the VM's local log for those details. The agent starts
-by tailing new entries and keeps its read position across restarts. Debian's
-normal log rotation truncates the active file in place, preserving Alloy's
-read ACL.
+by tailing new entries and keeps its read position across restarts. Rotation
+truncates the active file in place, preserving Alloy's read ACL, and moves
+the copies into the root-only `/var/log/postgresql/archive` directory. Keep the
+service's logrotate configuration when updating `postgresql-common`.
 
 Verify a fresh metric and a new connection event after log rotation and an
 Alloy restart. From an unapproved source, verify that the OTLP listener is

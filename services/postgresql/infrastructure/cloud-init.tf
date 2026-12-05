@@ -79,6 +79,10 @@ locals {
       owner   = "root:root", mode = "0644"
       content = "a+ /var/log/postgresql/postgresql-${local.postgresql_major}-main.log - - - - u:alloy:r--\n"
     }
+    "/etc/logrotate.d/postgresql-common" = {
+      owner   = "root:root", mode = "0644"
+      content = file("${path.module}/config/postgresql.logrotate")
+    }
     "/etc/systemd/system/postgresql-telemetry-role.service" = {
       owner = "root:root", mode = "0644"
       content = templatefile("${path.module}/config/telemetry-role.service.tftpl", {
