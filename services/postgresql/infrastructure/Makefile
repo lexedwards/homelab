@@ -1,7 +1,8 @@
 TOFU ?= tofu
+ALLOY ?= alloy
 PLAN_FILE ?= deployment.tfplan
 
-.PHONY: init validate plan apply
+.PHONY: init validate validate-telemetry plan apply
 init:
 	$(TOFU) init
 
@@ -10,6 +11,10 @@ validate:
 	$(TOFU) validate
 	bash -n scripts/deploy-certificate.sh
 	python3 -B scripts/backup-age.py --help >/dev/null
+
+validate-telemetry:
+	$(ALLOY) fmt --test config/postgresql.alloy
+	$(ALLOY) validate config/postgresql.alloy
 
 plan:
 	$(TOFU) plan -out="$(PLAN_FILE)"

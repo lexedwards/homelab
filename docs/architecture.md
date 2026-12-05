@@ -117,6 +117,7 @@ flowchart LR
         secrets["OpenBao CSI provider<br/>Enabled mounted-secret delivery"]
         bao["OpenBao<br/>External to Kubernetes"]
         nfs[("TrueNAS NFS<br/>Retained workload data")]
+        pgalloy["PostgreSQL VM<br/>Local Alloy agent"]
         collector["Grafana Alloy<br/>Telemetry collection"]
         mimir["Mimir<br/>Metrics storage / query"]
         loki["Loki<br/>Log storage / query"]
@@ -132,6 +133,7 @@ flowchart LR
     workloads -->|"Enabled file-mounted secrets"| secrets
     secrets -->|"Scoped secret retrieval"| bao
     producers -->|"Sends telemetry"| collector
+    pgalloy -->|"OTLP HTTP metrics and filtered logs"| collector
     collector -->|"Writes metrics"| mimir
     collector -->|"Writes logs"| loki
     collector -->|"Writes traces"| tempo

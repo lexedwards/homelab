@@ -113,8 +113,8 @@ variable "cloud_user" {
   nullable    = false
 
   validation {
-    condition     = can(regex("^[a-z_][a-z0-9_-]*$", var.cloud_user)) && !contains(["root", "postgres"], var.cloud_user)
-    error_message = "Supply a lowercase Linux admin username other than root or postgres."
+    condition     = can(regex("^[a-z_][a-z0-9_-]*$", var.cloud_user)) && !contains(["root", "postgres", "alloy"], var.cloud_user)
+    error_message = "Supply a lowercase Linux admin username other than root, postgres, or alloy."
   }
 }
 
@@ -203,5 +203,24 @@ variable "backup_retention_days" {
   validation {
     condition     = var.backup_retention_days >= 7 && var.backup_retention_days <= 365 && floor(var.backup_retention_days) == var.backup_retention_days
     error_message = "Supply a whole-number recovery window from 7 through 365 days."
+  }
+}
+
+variable "telemetry_otlp_http_endpoint" {
+  description = "Private, source-restricted OTLP HTTP collector origin. Plaintext HTTP is accepted on that private path only."
+  type        = string
+  sensitive   = true
+  nullable    = false
+
+  validation {
+    condition = try(
+      can(regex("^https?://[A-Za-z0-9.-]+(:[0-9]{1,5})?$", var.telemetry_otlp_http_endpoint)) &&
+      (length(split(":", var.telemetry_otlp_http_endpoint)) == 2 || (
+        tonumber(split(":", var.telemetry_otlp_http_endpoint)[2]) >= 1 &&
+        tonumber(split(":", var.telemetry_otlp_http_endpoint)[2]) <= 65535
+      )),
+      false,
+    )
+    error_message = "Supply a private HTTP(S) origin without credentials, path, query or fragment, using a port from 1 through 65535 if supplied."
   }
 }

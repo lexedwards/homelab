@@ -5,7 +5,8 @@ Debian 13 VM with PostgreSQL 19 and pgBackRest from the PostgreSQL project's APT
 repository (PGDG).
 Each application gets its own login role and database. n8n is the first
 consumer. `infrastructure/` owns the VM, its first-boot configuration, and its
-private A record in Technitium.
+private A record in Technitium. Alloy on the VM sends PostgreSQL metrics and
+filtered logs to [Observability Warehouse].
 
 This service has one instance. Replication, high availability, automatic
 failover, and an automated database provisioning platform are out of scope.
@@ -23,15 +24,19 @@ flowchart LR
         nft["nftables<br/>Port allow-list"]
         pg["PostgreSQL 19<br/>TLS + SCRAM, pg_hba sameuser"]
         pgbr["pgBackRest<br/>WAL archive, full + diff backups"]
+        alloy["Alloy"]
     end
     nfs[("TrueNAS NFS export<br/>pgBackRest repository")]
     acme["Cloudflare DNS-01 / Let's Encrypt"]
+    collector["Observability Warehouse collector"]
     app -->|"Fetches its password"| bao
     app -->|"Verified TLS"| nft --> pg
     bao -->|"Rotates n8n login over verified TLS"| nft
     operator -->|"Verified TLS for monitoring; local peer for administration"| pg
     pg -->|"archive_command"| pgbr
     pgbr -->|"Backups and WAL"| nfs
+    pg -->|"Socket statistics and local logs"| alloy
+    alloy -->|"OTLP HTTP metrics and logs"| collector
     vm -.->|"Certificate issuance / renewal"| acme
 ```
 
@@ -43,6 +48,7 @@ flowchart LR
 | Technitium API | Provisioning and maintenance | OpenTofu cannot plan or apply the service while the API is unavailable. |
 | OpenBao | Password issuance and rotation | Existing sessions continue. Fresh CSI mounts and password rotations need OpenBao. The server and local recovery do not. |
 | UniFi DHCP reservation and DNS name | Runtime | Clients cannot find or verify the server. |
+| Observability Warehouse collector | Telemetry | PostgreSQL keeps serving clients. Telemetry can be lost after the agent's bounded retry window or when its queue fills. |
 
 ## Recommended Defaults
 
@@ -95,8 +101,12 @@ the Debian catalogue template's UEFI, Secure Boot, and serial console settings.
    sources for the plugin and named operator. The guest firewall uses their
    union; PostgreSQL also checks each role's database and source. Verify the
    effective pod source as seen on the VM rather than assuming a pod CIDR.
+   Set `telemetry_otlp_http_endpoint` to the approved private collector origin
+   without a signal path. Allow the VM's reserved source address on the collector
+   path. Plaintext OTLP is accepted only on this source-restricted private path.
 3. Run `make -C infrastructure init` and `make -C infrastructure validate` from
-   this directory.
+   this directory. With the pinned Alloy binary available, run
+   `make -C infrastructure validate-telemetry`.
 4. For a separately authorised deployment from canonical `main`, supply
    `PROXMOX_VE_API_TOKEN`, `PROXMOX_VE_SSH_PRIVATE_KEY`, and
    `TECHNITIUM_API_TOKEN` through the approved environment paths. Use a DNS
@@ -133,10 +143,14 @@ Cloud-init registers the NFS export in
 After installing the NFS client, it starts the systemd automount; the export
 is mounted only when needed. The backup timers stay off until the repository
 key is enrolled and the first full backup succeeds.
+Cloud-init installs pinned Alloy from the signed Grafana repository. It enables
+the agent and the PostgreSQL monitoring-role unit. The role is created when the
+cluster first starts after TLS enrollment; there is no separate telemetry
+enrollment.
 
-The client networks and NFS locator are non-secret but private. They are
-rendered into cloud-init and are present in protected OpenTofu state. Keep them
-in local tfvars, not in Git.
+The client networks, NFS locator, and collector origin are non-secret but
+private. They are rendered into cloud-init and are present in protected
+OpenTofu state. Keep them in local tfvars, not in Git.
 
 Run plan, show, and apply in a private operator terminal or capture their
 output in files readable only by the operator. The DNS provider can print
@@ -246,8 +260,9 @@ A client can connect only when all of these hold:
   the `postgres` database instead, from their own approved sources.
 
 The `postgres` superuser has no password and is rejected on every network path.
-It is reachable only through local peer authentication. There are no
-replication entries.
+The `alloy` monitoring login is also local-only. It uses peer authentication
+against the `postgres` database, with `pg_read_all_stats` and permission to list
+WAL segment sizes. There are no replication entries.
 
 If Cilium masquerades pod egress, PostgreSQL sees the node address. Verify the
 observed source on each eligible worker. A source IP does not identify a pod.
@@ -346,11 +361,39 @@ and can fill the VM disk. Check the archiver:
 sudo -u postgres psql -c 'SELECT archived_count, failed_count, last_failed_wal, last_failed_time FROM pg_stat_archiver'
 ```
 
-These signals are local to the guest. Before declaring recovery acceptance,
-configure the operator's external monitor for failed or stale backups and
-verify notification delivery both when the age check fails independently of
-repository I/O and when the VM cannot report. This root does not provision a
-monitoring account or notification channel.
+These backup signals are local to the guest. Before declaring recovery
+acceptance, configure the operator's external monitor for failed or stale
+backups and verify notifications both when the age check fails independently
+of repository I/O and when the VM cannot report. The telemetry pipeline does
+not export these backup checks or configure a notification channel.
+
+## Verify Central Telemetry
+
+Alloy scrapes connection, transaction, lock, and WAL metrics and sends them to
+Mimir. In Grafana, look for metric names starting with
+`pg_stat_database_xact_commit`, `pg_locks_count`, and `pg_wal_`. Filter by
+the `postgresql` job and the VM's private DNS name as its instance. Allow two
+scrape intervals before diagnosing missing samples.
+
+In Loki, select `service_name="postgresql"` and the VM's `host_name`. An
+approved test connection produces a `connection authorized` event. Exported
+logs contain the timestamp, severity, SQLSTATE, and a short description for
+recognized events. They do not contain full messages, SQL, parameters, or
+continuation lines. Use the VM's local log for those details. The agent starts
+by tailing new entries and keeps its read position across restarts. Debian's
+normal log rotation truncates the active file in place, preserving Alloy's
+read ACL.
+
+Verify a fresh metric and a new connection event after log rotation and an
+Alloy restart. From an unapproved source, verify that the OTLP listener is
+unreachable. Test loss of the telemetry path without interrupting other
+producers: PostgreSQL must still accept a verified client connection, and
+Alloy must export fresh telemetry when the path returns.
+
+If metrics are missing, check `postgresql-telemetry-role.service` and
+`alloy.service` in the journal. To suspend telemetry on the VM, run
+`sudo systemctl disable --now alloy.service`. This does not stop PostgreSQL.
+Re-enable Alloy after correcting the agent or network configuration.
 
 ## Restore Drill
 
@@ -420,8 +463,9 @@ enrollment, not the backup. Record the drill result in the tracker.
   cluster only after verification. Remove the old major's packages from the
   live allowlist once no longer needed, then run the TLS hook again. For new
   guests, update `postgresql_major` in `infrastructure/cloud-init.tf`; the
-  bootstrap allowlist follows that value. Update the examples in this README
-  in the same change.
+  bootstrap allowlist, monitoring-role unit, log path, and ACL follow that value.
+  Update and verify those telemetry files on an in-place upgrade as well as
+  the examples in this README.
 
 Changing cloud-init does not update an existing guest. A snippet change can
 require VM replacement. Review the plan before applying it.
@@ -498,5 +542,6 @@ review any replacement separately.
 - The restore and replacement paths are documented but not yet rehearsed.
 
 [PostgreSQL plugin]: https://openbao.org/docs/secrets/databases/postgresql/
+[Observability Warehouse]: ../observability-warehouse/README.md
 [PGDG repository]: https://www.postgresql.org/download/linux/debian/
 [n8n's support window]: https://docs.n8n.io/deploy/host-n8n/configure-n8n/choose-n8ns-database#supported-postgresql-versions
