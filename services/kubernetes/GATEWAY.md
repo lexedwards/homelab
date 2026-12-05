@@ -101,10 +101,13 @@ enable public forwarding, TLS, DNS changes, or an additional proxy scrape.
    Gateway. Apply the unchanged plan only after authorisation. Verify the
    generated Service requests the exact IP, uses `io.cilium/l2-announcer` and
    `externalTrafficPolicy: Cluster`, and allocates no NodePorts.
-4. Server-side dry-run the [qualification fixture][fixture] before separately
-   applying it. Confirm the allowed route is accepted with resolved references
-   and the denied route reports `NotAllowedByListeners`. Verify that the
-   backend has a ready endpoint and only the Envoy proxy can reach it.
+4. After authorisation, server-side dry-run and create the two restricted
+   [fixture namespaces][fixture-namespaces]. Kubernetes must persist them
+   before it can dry-run the namespaced [qualification fixture][fixture].
+   Dry-run that fixture before applying it. Confirm the allowed route is
+   accepted with resolved references and the denied route reports
+   `NotAllowedByListeners`. Verify that the backend has a ready endpoint and
+   only the Envoy proxy can reach it.
 5. From an on-link client on the selected VLAN, check the Service's assigned IP,
    L2 lease and neighbour entry. Request `http://gateway-check.invalid:8080/`
    with `curl --resolve` pointed at the reserved IP. Expect `gateway-qualification`.
@@ -129,5 +132,6 @@ Retain the Envoy CRDs until all of their consumers are gone. Reconcile through
 the owning runtime state and RKE2 Helm controller, not a second Helm release.
 
 [exposure]: SERVICE-EXPOSURE.md
+[fixture-namespaces]: examples/gateway-qualification-namespaces.yaml
 [fixture]: examples/gateway-qualification.yaml
 [n8n]: ../n8n/README.md
