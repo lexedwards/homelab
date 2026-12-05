@@ -1,0 +1,51 @@
+fullnameOverride: n8n
+
+queueMode:
+  enabled: false
+redis:
+  enabled: false
+
+database:
+  type: postgresdb
+  passwordSecret:
+    name: replaced-by-post-renderer
+    key: password
+  ssl:
+    enabled: true
+    rejectUnauthorized: true
+
+secretRefs:
+  env:
+    N8N_ENCRYPTION_KEY_FILE: /run/n8n/app/encryption-key
+
+taskRunners:
+  enabled: true
+  authToken:
+    existingSecret: replaced-by-post-renderer
+
+persistence:
+  enabled: true
+  existingClaim: n8n-data
+  accessModes:
+    - ReadWriteOnce
+
+serviceAccount:
+  create: false
+  name: n8n-runtime
+
+service:
+  type: ClusterIP
+
+networkPolicy:
+  enabled: false
+
+env:
+  main:
+    N8N_DEFAULT_BINARY_DATA_MODE: filesystem
+    N8N_COMMUNITY_PACKAGES_ENABLED: false
+
+executions:
+  pruning:
+    enabled: true
+    maxAge: 168
+    maxCount: 10000

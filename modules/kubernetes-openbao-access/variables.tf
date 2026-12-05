@@ -28,7 +28,7 @@ variable "service_account" { type = string }
 variable "provider_class" { type = string }
 variable "token_review_role" { type = string }
 variable "files" {
-  description = "Service-owned record/field definitions only, never populated secret values. Access applies to whole KV-v2 records."
+  description = "Service-owned exact record/field definitions only. Access applies to the whole KV-v2 record or database static-credentials response."
   type = map(object({
     secret_path = string
     secret_key  = string
@@ -37,11 +37,14 @@ variable "files" {
   validation {
     condition = length(var.files) > 0 && length(var.files) <= 32 && alltrue([for name, object in var.files :
       can(regex("^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$", name)) &&
-      can(regex("^[a-z0-9][a-z0-9-]*/data/[A-Za-z0-9._/-]+$", object.secret_path)) &&
+      (
+        can(regex("^[a-z0-9][a-z0-9-]*/data/[A-Za-z0-9._/-]+$", object.secret_path)) ||
+        (can(regex("^database/static-creds/[a-z0-9][a-z0-9_-]*$", object.secret_path)) && object.secret_key == "password")
+      ) &&
       alltrue([for part in split("/", object.secret_path) : !contains(["", ".", ".."], part)]) &&
       !contains(["sys", "auth", "identity", "cubbyhole"], split("/", object.secret_path)[0]) &&
       can(regex("^[A-Za-z0-9_-]{1,128}$", object.secret_key))
     ])
-    error_message = "Declare unique simple filenames, exact KV-v2 data record paths and simple field names; no wildcard, traversal, query or secret values."
+    error_message = "Declare simple filenames and fields on exact KV-v2 data paths or the password field on an exact database/static-creds role path. No wildcard, traversal, query or secret values."
   }
 }

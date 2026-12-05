@@ -67,7 +67,7 @@ flowchart LR
         monitored["Monitored services<br/>Health-check / readiness endpoints<br/>Individual targets unverified"]
         proxy["Nginx reverse proxy<br/>ACME / TLS termination<br/>Jellyfin, Home Assistant and other HTTP services"]
         postgres["PostgreSQL<br/>Shared application databases<br/>Defined"]
-        pgclients["Approved database clients<br/>n8n first; roster unverified"]
+        n8n["n8n on RKE2<br/>Private workflow automation<br/>Defined; live acceptance unverified"]
         crowdsec["CrowdSec<br/>Additional firewall protection<br/>Installed alongside Nginx"]
     end
     zigbee["Zigbee IoT devices"]
@@ -91,8 +91,10 @@ flowchart LR
     proxy -->|"Forwards HTTP"| httpapps
     crowdsec -->|"Additional firewall protection"| proxy
     kuma -->|"Polls health/readiness"| monitored
-    pgclients -->|"Verified TLS"| postgres
-    pgclients -->|"Fetches database password"| bao
+    k8s -->|"Hosts"| n8n
+    n8n -->|"Verified TLS"| postgres
+    n8n -->|"Receives CSI files"| bao
+    n8n -->|"Keeps workflow payloads"| nfs
     bao -->|"Sets and rotates n8n password over TLS"| postgres
     postgres -.->|"pgBackRest backups / WAL"| nfs
     postgres -.->|"Certificate issuance / renewal"| certs

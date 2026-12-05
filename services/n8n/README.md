@@ -1,0 +1,127 @@
+# n8n
+
+n8n runs on RKE2 as one replica with an external Code-node runner and the
+shared PostgreSQL database. This root owns the release, retained claim, network
+policy, and n8n-specific OpenBao authorization. It does not install PostgreSQL,
+Redis, a Gateway, or a public endpoint.
+
+## Prepare
+
+1. Confirm the Kubernetes API, [OpenBao CSI platform][csi], and a StorageClass
+   with the `Retain` policy. The application identity must be able to write to
+   the volume. For NFS, check the [backend ownership guidance][nfs]; do not
+   relax root-squash or make the export world-writable to fix permissions.
+2. Confirm the PostgreSQL `n8n` login owns only its application database and
+   OpenBao serves its password at `database/static-creds/n8n`. Use the deployed
+   PostgreSQL 19 server. Verify TLS and migrations before routing traffic; local
+   acceptance does not change the upstream support policy.
+3. Copy `terraform.tfvars.example` to ignored `terraform.tfvars`. Use published
+   connection metadata, not another root's state. For PostgreSQL, supply the
+   certificate hostname and the corresponding IPv4 destination. Verify the
+   source PostgreSQL sees from each eligible worker.
+4. Verify the [official chart][chart] publisher and download the archive to a
+   protected directory. Keep it unchanged through plan and apply. The root also
+   checks the archive against `chart.sha256`.
+
+   ```bash
+   cosign verify \
+     ghcr.io/n8n-io/n8n-helm-chart/n8n@sha256:142b14d8cdcae9e1fd41d0004deed26f23a11da7c94e064439d594687840d5a1 \
+     --certificate-identity 'https://github.com/n8n-io/n8n-hosting/.github/workflows/release.yml@refs/heads/main' \
+     --certificate-oidc-issuer https://token.actions.githubusercontent.com
+   helm pull oci://ghcr.io/n8n-io/n8n-helm-chart/n8n --version 2.0.0 \
+     --destination '<protected-directory>'
+   ```
+
+5. Run local validation. Rendering requires Helm and Python 3 with PyYAML.
+   `VALUES` optionally supplies a protected overlay for render inspection only.
+
+   ```bash
+   tofu init -backend=false
+   make validate
+   make render CHART='<path-to-n8n-2.0.0.tgz>'
+   ```
+
+## Deploy
+
+Use canonical `main` and its protected state for separately authorized changes.
+For each stage, run `make plan`, inspect the saved plan privately, and apply the
+unchanged plan with `make apply`. Use the protected kubeconfig and inject
+`VAULT_TOKEN` from the trusted administrative identity. The value writer cannot
+plan or apply this root. Keep provider and shell tracing off.
+
+1. Leave `launch = false` and `private_gateway = null`. Check for existing
+   objects first; do not adopt a namespace, release, role, or claim implicitly.
+   The first apply creates the namespace, service account, network policy,
+   storage claim, and OpenBao definitions. It does not start n8n.
+2. Use the [protected enrollment procedure][enrollment] with the root's
+   `value_enrollment` output. Enroll one KV-v2 record with `encryption_key` and
+   `runner_token`. Generate independent high-entropy values and keep the
+   encryption key in independent recovery custody. Keep values out of arguments,
+   history, Kubernetes Secrets, and OpenTofu. If the record or data already
+   exists, stop and verify custody rather than regenerating the encryption key.
+   Do not copy the PostgreSQL password to KV.
+3. Set `chart_archive` to the verified archive path and `launch = true`. Keep
+   the private route off for the initial checks. OpenTofu's Helm provider is
+   the only release owner; it applies the official chart with `post-render.py`.
+   Do not create another release through RKE2 or the Helm CLI.
+4. Verify that the claim binds, both containers become Ready, and
+   `/healthz/readiness` succeeds. Confirm verified PostgreSQL TLS and migrations
+   from the workload side. Use loopback-only `kubectl port-forward` to the
+   `n8n-main` Service for owner enrollment and a Code-node smoke test. The
+   chart's Helm test checks liveness, not database readiness.
+5. Set `private_gateway` only for an existing **private** HTTPS Gateway. Supply
+   the listener and exact namespace and pod labels of its dataplane. Confirm
+   the listener permits routes from `n8n`, the certificate matches the private
+   DNS name, and only approved LAN and tailnet clients reach the listener.
+   Verify `Accepted` and `ResolvedRefs` on the route, then test both an approved
+   and an unapproved client. A host-network or external proxy does not match the
+   pod selector. Leave the route off when there is no compatible private Gateway.
+
+By default, egress permits cluster DNS and the PostgreSQL destination. Supply
+approved HTTPS destination CIDRs for polling integrations, then verify the
+effective Cilium policy. No Service exposes the task broker.
+
+## Data and operations
+
+| Data | Owner and recovery |
+| --- | --- |
+| Workflows, account data, encrypted credentials, execution metadata | Shared PostgreSQL via pgBackRest |
+| Local settings and filesystem payloads | n8n claim on a retained volume; `Retain` is not a backup |
+| Credential encryption key | OpenBao and independent custody; restore the original key with the database |
+| Runner token and database password | OpenBao; reconcile access separately from database restore |
+
+The official chart supports an encryption-key file but expects Kubernetes
+Secret references for the other two credentials. The release-local renderer
+replaces those references with CSI delivery. The main container reads files;
+the runner mounts only its token. The renderer rejects changes to the expected
+workload or Secret references instead of falling back to Secret sync.
+
+Verify a permitted polling workflow, an authenticated webhook with a denied
+anonymous request, and a Code-node execution. Replace the pod and verify that
+a saved workflow, credential, and payload persist and the credential decrypts.
+Coordinate PostgreSQL password rotation with controlled pod replacement, then
+verify a fresh TLS connection with the new password and denial of the old one.
+A CSI refresh or a surviving connection does not prove reload.
+
+Before upgrading, back up the database, original key, and payload volume.
+Reverify the chart signature, archive pin, rendered mounts, and database
+readiness. Helm rollback does not undo migrations or restore volume contents.
+Do not delete the namespace or claim to retry a failed release. Recovery is
+unverified until a drill restores the database, matching key, and payloads
+together.
+
+```mermaid
+flowchart LR
+    clients["Approved LAN / tailnet clients"] --> gateway["Private HTTPS Gateway"]
+    gateway --> app["n8n main"]
+    app <-->|"Pod-local broker"| runner["Code-node runner"]
+    app -->|"Verified TLS"| pg[("Shared PostgreSQL")]
+    app --> volume[("Retained payload volume")]
+    bao["OpenBao"] -->|"CSI files"| app
+    bao -->|"Runner token only"| runner
+```
+
+[chart]: https://docs.n8n.io/deploy/host-n8n/install-options/install-with-helm
+[csi]: ../kubernetes/SECRETS.md
+[nfs]: ../kubernetes/NFS.md#ownership-and-access
+[enrollment]: ../../modules/openbao-deployment-access/README.md#protected-credential-operations
