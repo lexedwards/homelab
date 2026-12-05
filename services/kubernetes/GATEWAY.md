@@ -80,17 +80,42 @@ Address publication and listener setup follow controller acceptance. Use the
 verify that Cilium advertises it on the intended subnet. Enabling L2 can roll
 the Cilium agents. Roll it out separately from the controller install.
 
-The Kubernetes runtime owns the shared `GatewayClass`, `Gateway`, and
-listeners. Application roots own their routes, backend Services, and access
-policies. The shared listener explicitly allows the application namespaces
-that may attach routes. For [n8n][n8n], use the existing `private_gateway`
-input; do not install the shared controller in its root.
+### Qualify HTTP routing
 
-Qualify an owned test route before attaching an application. Check address
-allocation and advertisement, allowed and denied routes, backend policy,
-trusted HTTPS, and LAN and tailnet reachability. Controller readiness alone
-does not establish any of those behaviours. No public forwarding is part of
-this path.
+The runtime owns the `envoy-private` GatewayClass and the Gateway and EnvoyProxy
+named `private` in `envoy-gateway-system`. The `private_gateway` input enables
+a temporary HTTP listener on port 8080. It only accepts HTTPRoutes from the
+`gateway-qualification` namespace. It does not allow application routes or
+enable public forwarding, TLS, DNS changes, or an additional proxy scrape.
+
+1. Confirm the reserved address is outside DHCP and has no conflicting lease
+   or static assignment. Follow the separately authorised [Cilium rollout][exposure].
+   Confirm that L2 is enabled on the replacement agents and the selected
+   pool and worker-only announcement policy are active. The runtime reads these
+   existing objects; it does not change the Cilium chart, devices, or pools.
+2. Check that the GatewayClass name has no existing owner or referencing
+   Gateway. Check the Gateway and EnvoyProxy names and both fixture namespaces
+   for collisions. Stop instead of adopting existing objects.
+3. Set the pool label value and reserved address in the ignored runtime inputs.
+   Review the saved plan: it should add only the GatewayClass, EnvoyProxy and
+   Gateway. Apply the unchanged plan only after authorisation. Verify the
+   generated Service requests the exact IP, uses `io.cilium/l2-announcer` and
+   `externalTrafficPolicy: Cluster`, and allocates no NodePorts.
+4. Server-side dry-run the [qualification fixture][fixture] before separately
+   applying it. Confirm the allowed route is accepted with resolved references
+   and the denied route reports `NotAllowedByListeners`. Verify that the
+   backend has a ready endpoint and only the Envoy proxy can reach it.
+5. From an on-link client on the selected VLAN, check the Service's assigned IP,
+   L2 lease and neighbour entry. Request `http://gateway-check.invalid:8080/`
+   with `curl --resolve` pointed at the reserved IP. Expect `gateway-qualification`.
+   The `gateway-denied.invalid` hostname must return no matching route, not a
+   redirect. Remove the owned fixtures and the temporary HTTP listener after
+   qualification.
+
+Application roots own their routes, backend Services, and access policies.
+Before attaching [n8n][n8n] through its `private_gateway` input, verify a
+separate HTTPS listener, trusted TLS, private DNS, LAN and tailnet reachability,
+and the application namespace's attachment permission.
 
 ## Upgrade and removal
 
@@ -104,4 +129,5 @@ Retain the Envoy CRDs until all of their consumers are gone. Reconcile through
 the owning runtime state and RKE2 Helm controller, not a second Helm release.
 
 [exposure]: SERVICE-EXPOSURE.md
+[fixture]: examples/gateway-qualification.yaml
 [n8n]: ../n8n/README.md

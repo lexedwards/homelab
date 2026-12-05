@@ -20,6 +20,7 @@ Each feature is independently optional:
 | `secrets_platform` | CSI/provider charts, verified worker SELinux preparation/readiness labels, TokenReview role and OpenBao Kubernetes auth |
 | `private_dns_forwarding` | Native CoreDNS conditional forwarding for one exact private suffix |
 | `envoy_gateway` | Pinned Envoy Gateway controller and Envoy-only CRDs; no external listener |
+| `private_gateway` | Envoy GatewayClass, proxy and private HTTP listener for synthetic route qualification |
 
 Telemetry and private DNS need only the common API connection, not CSI/OpenBao
 workload integration. The secret platform accepts a nonempty reviewed worker

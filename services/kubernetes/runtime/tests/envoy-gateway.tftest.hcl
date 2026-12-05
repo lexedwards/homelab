@@ -50,6 +50,32 @@ variables {
   }
 }
 
+override_data {
+  target = data.kubernetes_resource.private_gateway_pool
+  values = {
+    object = {
+      spec = {
+        blocks          = [{ start = "10.203.0.10", stop = "10.203.0.20" }]
+        serviceSelector = { matchLabels = { "homelab.io/service-pool" = "test-pool" } }
+      }
+    }
+  }
+}
+
+override_data {
+  target = data.kubernetes_resource.private_gateway_announcement
+  values = {
+    object = {
+      spec = {
+        serviceSelector = { matchLabels = { "homelab.io/service-pool" = "test-pool" } }
+        nodeSelector    = { matchLabels = { "homelab.io/role" = "worker" } }
+        loadBalancerIPs = true
+        externalIPs     = false
+      }
+    }
+  }
+}
+
 run "collector_does_not_scrape_an_unconfigured_Envoy_controller" {
   command = plan
 
@@ -76,6 +102,11 @@ run "collector_scrapes_the_Envoy_controller_when_both_are_enabled" {
   }
 
   assert {
+    condition     = length(kubernetes_manifest.private_gateway) == 0 && length(kubernetes_manifest.private_gateway_proxy) == 0 && length(kubernetes_manifest.private_gateway_class) == 0
+    error_message = "Installing the controller and its scrape must not implicitly create a Gateway listener."
+  }
+
+  assert {
     condition = (
       one(kubernetes_network_policy_v1.observability_envoy_metrics[0].spec[0].pod_selector).match_labels["homelab.io/telemetry-role"] == "cluster" &&
       one(one(kubernetes_network_policy_v1.observability_envoy_metrics[0].spec[0].egress).ports).port == "19001" &&
@@ -84,4 +115,53 @@ run "collector_scrapes_the_Envoy_controller_when_both_are_enabled" {
     )
     error_message = "Allow only the cluster collector to scrape the controller pods on port 19001."
   }
+}
+
+run "private_listener_uses_only_the_requested_Cilium_address" {
+  command = plan
+  variables {
+    observability = null
+    envoy_gateway = {
+      controller_archive = "/synthetic/controller.tgz"
+      crds_archive       = "/synthetic/crds.tgz"
+    }
+    private_gateway = {
+      pool    = "test-pool"
+      address = "10.203.0.15"
+    }
+  }
+  assert {
+    condition = (
+      kubernetes_manifest.private_gateway_proxy[0].manifest.spec.provider.kubernetes.envoyService.annotations["lbipam.cilium.io/ips"] == "10.203.0.15" &&
+      kubernetes_manifest.private_gateway_proxy[0].manifest.spec.provider.kubernetes.envoyService.labels["homelab.io/service-pool"] == "test-pool" &&
+      kubernetes_manifest.private_gateway_proxy[0].manifest.spec.provider.kubernetes.envoyService.loadBalancerClass == "io.cilium/l2-announcer" &&
+      kubernetes_manifest.private_gateway_proxy[0].manifest.spec.provider.kubernetes.envoyService.externalTrafficPolicy == "Cluster" &&
+      !kubernetes_manifest.private_gateway_proxy[0].manifest.spec.provider.kubernetes.envoyService.allocateLoadBalancerNodePorts
+    )
+    error_message = "The listener must use the explicit private pool and address without allocating NodePorts."
+  }
+
+  assert {
+    condition = (
+      one(kubernetes_manifest.private_gateway[0].manifest.spec.listeners).allowedRoutes.namespaces.selector.matchLabels["kubernetes.io/metadata.name"] == "gateway-qualification" &&
+      one(one(kubernetes_manifest.private_gateway[0].manifest.spec.listeners).allowedRoutes.kinds).kind == "HTTPRoute"
+    )
+    error_message = "The qualification listener must only attach HTTP routes from its owned synthetic namespace."
+  }
+}
+
+run "private_listener_rejects_an_address_outside_the_selected_pool" {
+  command = plan
+  variables {
+    observability = null
+    envoy_gateway = {
+      controller_archive = "/synthetic/controller.tgz"
+      crds_archive       = "/synthetic/crds.tgz"
+    }
+    private_gateway = {
+      pool    = "test-pool"
+      address = "10.203.0.21"
+    }
+  }
+  expect_failures = [kubernetes_manifest.private_gateway[0]]
 }
