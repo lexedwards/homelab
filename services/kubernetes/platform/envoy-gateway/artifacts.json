@@ -1,0 +1,17 @@
+{
+  "chart_version": "v1.10.0",
+  "kubernetes_version": "1.36.6",
+  "gateway_api_version": "v1.6.3",
+  "controller_sha256": "0f72c9050c33dbaab39b865e8cb5ed77f263720b22368eda4ce687077649e659",
+  "crds_sha256": "cc213d9059d0391d69d70bef7c041fb1c1e45270c84a65988229bd88639d0aa5",
+  "envoy_crds": [
+    "backends.gateway.envoyproxy.io",
+    "backendtrafficpolicies.gateway.envoyproxy.io",
+    "clienttrafficpolicies.gateway.envoyproxy.io",
+    "envoyextensionpolicies.gateway.envoyproxy.io",
+    "envoypatchpolicies.gateway.envoyproxy.io",
+    "envoyproxies.gateway.envoyproxy.io",
+    "httproutefilters.gateway.envoyproxy.io",
+    "securitypolicies.gateway.envoyproxy.io"
+  ]
+}

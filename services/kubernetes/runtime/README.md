@@ -19,6 +19,7 @@ Each feature is independently optional:
 | `observability` | Pinned monitoring chart, namespace and bounded Kubernetes/Cilium policies; metrics/logs/events export to the warehouse |
 | `secrets_platform` | CSI/provider charts, verified worker SELinux preparation/readiness labels, TokenReview role and OpenBao Kubernetes auth |
 | `private_dns_forwarding` | Native CoreDNS conditional forwarding for one exact private suffix |
+| `envoy_gateway` | Pinned Envoy Gateway controller and Envoy-only CRDs; no external listener |
 
 Telemetry and private DNS need only the common API connection, not CSI/OpenBao
 workload integration. The secret platform accepts a nonempty reviewed worker
@@ -55,7 +56,10 @@ charts/auth mount and DNS config have destruction guards: explicitly review
 removal rather than bypassing state ownership. External OpenBao/warehouse services
 and stored values are not destroyed by this root.
 
-Enabled plans download pinned charts over verified HTTPS and check their bytes.
+Observability and secret-platform plans download pinned charts over verified
+HTTPS and check their bytes. Envoy Gateway uses two locally supplied,
+checksum-verified OCI chart archives instead. See the
+[Gateway runbook](../GATEWAY.md) for controller validation.
 Offline mocked tests establish configuration behavior, not API/SSH authorization,
 network enforcement, chart readiness or warehouse ingestion. Native chart/Alloy
 inspection is separately available through the service Makefile.

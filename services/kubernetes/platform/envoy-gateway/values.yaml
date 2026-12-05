@@ -1,0 +1,12 @@
+crds:
+  enabled: false
+
+deployment:
+  pod:
+    nodeSelector:
+      homelab.io/role: worker
+
+certgen:
+  job:
+    nodeSelector:
+      homelab.io/role: worker
