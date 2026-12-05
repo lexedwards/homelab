@@ -54,7 +54,8 @@ It does not change Cilium or the RKE2 API endpoint.
 
    - No `HelmChartConfig` named `envoy-gateway` exists in `kube-system`.
      RKE2 can merge its values into the release without showing them in
-     the saved plan.
+     the saved plan. If the plan updates `observability`, also check that
+     no `HelmChartConfig` with that name exists in `kube-system`.
    - No `GatewayClass` uses the pinned controller name
      `gateway.envoyproxy.io/gatewayclass-controller`. A matching class could
      let the controller activate an existing Gateway and create a load balancer.
