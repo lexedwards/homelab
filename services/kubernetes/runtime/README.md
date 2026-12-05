@@ -21,6 +21,7 @@ Each feature is independently optional:
 | `private_dns_forwarding` | Native CoreDNS conditional forwarding for one exact private suffix |
 | `envoy_gateway` | Pinned Envoy Gateway controller and Envoy-only CRDs; no external listener |
 | `private_gateway` | Envoy GatewayClass, proxy and private HTTP listener for synthetic route qualification |
+| `cert_manager_chart_archive` | [cert-manager controller and its CRDs](../CERTIFICATES.md); no issuer or application certificate |
 
 Telemetry and private DNS need only the common API connection, not CSI/OpenBao
 workload integration. The secret platform accepts a nonempty reviewed worker
@@ -58,9 +59,9 @@ removal rather than bypassing state ownership. External OpenBao/warehouse servic
 and stored values are not destroyed by this root.
 
 Observability and secret-platform plans download pinned charts over verified
-HTTPS and check their bytes. Envoy Gateway uses two locally supplied,
-checksum-verified OCI chart archives instead. See the
-[Gateway runbook](../GATEWAY.md) for controller validation.
+HTTPS and check their bytes. Envoy Gateway and cert-manager use locally
+supplied, checksum-verified OCI chart archives. See the
+[Gateway](../GATEWAY.md) and [cert-manager](../CERTIFICATES.md) runbooks.
 Offline mocked tests establish configuration behavior, not API/SSH authorization,
 network enforcement, chart readiness or warehouse ingestion. Native chart/Alloy
 inspection is separately available through the service Makefile.
