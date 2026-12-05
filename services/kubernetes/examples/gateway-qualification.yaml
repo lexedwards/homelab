@@ -1,0 +1,118 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: gateway-qualification
+  namespace: gateway-qualification
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: gateway-qualification
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: gateway-qualification
+    spec:
+      automountServiceAccountToken: false
+      nodeSelector:
+        homelab.io/role: worker
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: probe
+          image: docker.io/library/busybox:1.37.0
+          command: [sh, -ec, "echo gateway-qualification >/tmp/index.html; exec httpd -f -p 8080 -h /tmp"]
+          ports:
+            - name: http
+              containerPort: 8080
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          readinessProbe:
+            httpGet:
+              port: http
+              path: /
+          resources:
+            requests: {cpu: 25m, memory: 32Mi}
+            limits: {cpu: 100m, memory: 64Mi}
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: gateway-qualification
+  namespace: gateway-qualification
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: gateway-qualification
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: envoy-only
+  namespace: gateway-qualification
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: gateway-qualification
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: envoy-gateway-system
+          podSelector:
+            matchLabels:
+              homelab.io/gateway-proxy: private
+      ports:
+        - port: 8080
+          protocol: TCP
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: allowed
+  namespace: gateway-qualification
+spec:
+  parentRefs:
+    - name: private
+      namespace: envoy-gateway-system
+      sectionName: qualification
+  hostnames: [gateway-check.invalid]
+  rules:
+    - backendRefs:
+        - name: gateway-qualification
+          port: 8080
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: denied
+  namespace: gateway-qualification-denied
+spec:
+  parentRefs:
+    - name: private
+      namespace: envoy-gateway-system
+      sectionName: qualification
+  hostnames: [gateway-denied.invalid]
+  rules:
+    - filters:
+        - type: RequestRedirect
+          requestRedirect:
+            hostname: gateway-check.invalid
+            statusCode: 302
