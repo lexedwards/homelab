@@ -72,20 +72,53 @@ application. See the [Gateway runbook][gateway].
 3. Privately export `gateway_dns01_credential_access` from the owning runtime
    root. Issue a writer and a separate reader from the named roles. For each
    token, request `ttl=900s`, `explicit_max_ttl=900s`, non-renewable and no
-   default policy. Verify its returned policy and lifetime. The
+   default policy. Perform `bao token lookup` as each issued token before
+   use. Confirm its sole policy is the expected one, that it is non-renewable,
+   and that both `ttl` and `explicit_max_ttl` are positive and at most
+   900 seconds. Stop and revoke the token if either limit is missing, zero,
+   or too high. The role setting alone does not prove the effective cap. The
    [credential guide][credentials] explains writer custody.
 4. Use the writer to create the exact KV-v2 record with field `api_token` and
    create-only CAS (`cas=0`). Supply the token over stdin. If the record already
    exists, stop rather than overwrite it or fall back to the admin identity.
-5. Verify Kubernetes Secret encryption at rest. Use the reader to copy only
-   `api_token` into the `api-token` key in the `gateway-cloudflare-dns01`
-   Secret in `envoy-gateway-system`. Use a pipe into create, not a saved Secret
-   manifest or client-side apply. Stop if that Secret already exists. Revoke
-   both short-lived credentials after use.
+5. Verify Kubernetes Secret encryption at rest. Use the reader to fetch
+   `api_token` into memory. Require a successful read and a nonempty string
+   before invoking Kubernetes; do not pipe an unchecked OpenBao read directly
+   into Secret creation. Pass the verified value on stdin to create the
+   `api-token` key in `envoy-gateway-system/gateway-cloudflare-dns01`. Do not
+   save a Secret manifest or use client-side apply. Stop if that Secret
+   already exists. Revoke both short-lived credentials after use.
 
-Cert-manager uses the stored Secret for renewal. The OpenBao record is the
-source of truth; rotation must update the projection explicitly. An Issuer
-and DNS-01 test remain separate from enrolling the token.
+If the KV write succeeds but Secret creation does not, keep the record.
+Issue a fresh reader, verify the enrolled version, and retry only the
+projection. If the Secret exists after an uncertain result, compare its
+value to the record in memory and stop on a mismatch. Do not overwrite the
+record or fall back to the admin identity.
+
+### Rotate the DNS-01 credential
+
+Cert-manager uses the stored Secret for renewal. Rotate it under separate
+authorization, keeping the old Cloudflare token active until verification.
+
+1. Verify that the current KV version and the owned Secret contain the same
+   value. Record the KV version and the Secret's UID and `resourceVersion`,
+   not the credential. Stop on a mismatch or unexpected owner.
+2. Verify the replacement Cloudflare token. With a fresh writer, update the
+   exact KV record using CAS against the observed version. With a fresh
+   reader, verify the resulting version and nonempty field before using it.
+3. Update only `data.api-token` in the existing Secret using JSON Patch.
+   Test the observed UID and `resourceVersion` in the same patch. Keep the
+   patch in memory and send it on stdin. Stop on a conflict; do not force an
+   overwrite or recreate the Secret.
+4. Check that the projected value matches the new record and verify a
+   separately approved DNS-01 challenge before revoking the old Cloudflare
+   token. Revoke the short-lived OpenBao tokens after use.
+
+If only the KV record advanced, verify the exact new version and confirm the
+Secret still holds the previous one before retrying projection. If the
+projection advanced but verification fails, keep both tokens active. Restore
+the former value through the same version-checked write and conditional patch
+if rollback is required. Never restore a stale snapshot over new changes.
 
 ## Upgrade and removal
 
