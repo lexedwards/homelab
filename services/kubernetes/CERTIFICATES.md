@@ -72,12 +72,27 @@ application. See the [Gateway runbook][gateway].
 3. Privately export `gateway_dns01_credential_access` from the owning runtime
    root. Issue a writer and a separate reader from the named roles. For each
    token, request `ttl=900s`, `explicit_max_ttl=900s`, non-renewable and no
-   default policy. Perform `bao token lookup` as each issued token before
-   use. Confirm its sole policy is the expected one, that it is non-renewable,
-   and that both `ttl` and `explicit_max_ttl` are positive and at most
-   900 seconds. Stop and revoke the token if either limit is missing, zero,
-   or too high. The role setting alone does not prove the effective cap. The
-   [credential guide][credentials] explains writer custody.
+   default policy. Before use, run this check with each issued token as the
+   active CLI credential and set `expected_policy` to its published policy name.
+   The raw lookup response contains the bearer token. Never print or save it.
+
+   ```bash
+   (
+     set +x
+     set -o pipefail
+     bao token lookup -format=json 2>/dev/null | jq -e --arg policy "$expected_policy" '
+       .data |
+       .policies == [$policy] and (.identity_policies // []) == [] and
+       .renewable == false and
+       (.ttl | type == "number" and . > 0 and . <= 900) and
+       (.explicit_max_ttl | type == "number" and . > 0 and . <= 900)
+     ' >/dev/null
+   )
+   ```
+
+   Stop and revoke the token if this check fails. The role setting alone
+   does not prove the effective cap. The [credential guide][credentials]
+   explains writer custody.
 4. Use the writer to create the exact KV-v2 record with field `api_token` and
    create-only CAS (`cas=0`). Supply the token over stdin. If the record already
    exists, stop rather than overwrite it or fall back to the admin identity.
