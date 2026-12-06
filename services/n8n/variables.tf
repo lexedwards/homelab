@@ -68,7 +68,7 @@ variable "storage_size" {
 }
 
 variable "integration_https_cidrs" {
-  description = "Destination IPv4 CIDRs approved for outbound HTTPS workflow requests. Empty denies integration HTTPS."
+  description = "Destination IPv4 CIDRs approved for outbound HTTPS workflow requests in restricted mode. Empty denies integration HTTPS."
   type        = set(string)
   sensitive   = true
   default     = []
@@ -78,6 +78,13 @@ variable "integration_https_cidrs" {
     condition     = alltrue([for cidr in var.integration_https_cidrs : can(cidrnetmask(cidr))])
     error_message = "Supply valid IPv4 CIDRs for approved HTTPS integration destinations."
   }
+}
+
+variable "allow_unrestricted_egress" {
+  description = "Allows n8n to reach any outbound destination on any port. Does not change ingress."
+  type        = bool
+  default     = false
+  nullable    = false
 }
 
 variable "private_gateway" {

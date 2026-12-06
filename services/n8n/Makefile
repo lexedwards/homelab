@@ -10,8 +10,9 @@ init:
 	$(TOFU) init
 
 validate:
-	$(TOFU) fmt -check
+	$(TOFU) fmt -check -recursive
 	$(TOFU) validate
+	$(TOFU) test
 	yamllint -d relaxed values.yaml
 
 render:

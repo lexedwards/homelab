@@ -73,9 +73,12 @@ plan or apply this root. Keep provider and shell tracing off.
 5. After the platform qualifies trusted HTTPS, follow
    [Attach private HTTPS](#attach-private-https). Leave the route off until then.
 
-By default, egress permits cluster DNS and the PostgreSQL destination. Supply
-approved HTTPS destination CIDRs for polling integrations, then verify the
-effective Cilium policy. No Service exposes the task broker.
+By default, egress permits cluster DNS and the PostgreSQL destination.
+Use `integration_https_cidrs` for approved HTTPS destinations. For a trusted
+instance, `allow_unrestricted_egress = true` lets n8n reach any destination
+and port, including private networks and telemetry endpoints. It does not
+change ingress or expose the task broker. Plan and apply the NetworkPolicy
+change only. Set the flag back to `false` to restore restricted egress.
 
 If the first install fails readiness, Helm tries to remove only the failed
 release and its release history. Check that it is gone before retrying. The
