@@ -62,6 +62,7 @@
 #   pool                =
 #   address             =
 #   https_qualification = false
+#   n8n_https           = false
 # }
 #
 # Install the controller and CRDs only. An Issuer and Certificate are separate.
@@ -86,6 +87,13 @@
 # Request a production gateway-check certificate only after staging succeeds.
 # gateway_https_qualification = null
 # gateway_https_qualification = {
+#   zone                =
+#   request_certificate = true
+# }
+#
+# Request the application certificate before enabling its listener.
+# gateway_n8n_https = null
+# gateway_n8n_https = {
 #   zone                =
 #   request_certificate = true
 # }

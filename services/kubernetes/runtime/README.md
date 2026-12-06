@@ -20,12 +20,13 @@ Each feature is independently optional:
 | `secrets_platform` | CSI/provider charts, verified worker SELinux preparation/readiness labels, TokenReview role and OpenBao Kubernetes auth |
 | `private_dns_forwarding` | Native CoreDNS conditional forwarding for one exact private suffix |
 | `envoy_gateway` | Pinned Envoy Gateway controller and Envoy-only CRDs; no external listener |
-| `private_gateway` | Envoy GatewayClass, proxy and one private [qualification listener](../GATEWAY.md#qualify-private-https) |
+| `private_gateway` | Envoy GatewayClass, proxy and private [HTTPS listeners](../GATEWAY.md#enable-the-n8n-listener) |
 | `cert_manager_chart_archive` | [cert-manager controller and its CRDs](../CERTIFICATES.md); no issuer or application certificate |
 | `gateway_dns01_credential_path` | Exact [OpenBao DNS-01 access](../CERTIFICATES.md#enroll-the-dns-01-credential); no token values or Kubernetes Secrets |
 | `cert_manager_dns01_public_resolver` | Public DNS-over-HTTPS endpoint for cert-manager DNS-01 self-checks only |
 | `gateway_dns01_staging` | Explicit [staging Issuer and Certificate](../CERTIFICATES.md#qualify-staging-issuance) for one approved hostname |
-| `gateway_https_qualification` | Production Issuer and Certificate for `gateway-check` in the approved private zone; no listener on its own |
+| `gateway_https_qualification` | Production Certificate for `gateway-check` in the approved private zone; no listener on its own |
+| `gateway_n8n_https` | Separate production Certificate for `n8n` in the approved private zone, using the shared production Issuer |
 
 Telemetry and private DNS need only the common API connection, not CSI/OpenBao
 workload integration. The secret platform accepts a nonempty reviewed worker

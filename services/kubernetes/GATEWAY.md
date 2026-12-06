@@ -157,15 +157,47 @@ enable public forwarding, TLS, DNS changes, or an additional proxy scrape.
    `gateway-qualification`. An on-link test or a request from the subnet router
    itself does not qualify the tailnet client path.
 
-If the test must be withdrawn, first remove the private record and fixtures,
-then set `private_gateway = null` to remove the listener. Withdraw the
-Certificate with `gateway_https_qualification.request_certificate = false`.
-Keep the Issuer, controller and credential available until the Challenge and
-its TXT value are gone. Then remove the production qualification Issuer and
-only its generated account and TLS Secrets, after checking for consumers.
+If the test must be withdrawn, first remove its private record and fixtures.
+If n8n uses the Gateway, disable only `private_gateway.https_qualification`.
+Otherwise, set `private_gateway = null`. Withdraw the test Certificate with
+`gateway_https_qualification.request_certificate = false`. Keep the Issuer,
+controller and credential available until the Challenge and TXT value are
+gone. Then remove the test solver name and generated TLS Secret. Remove the
+shared Issuer and account Secret only if no other certificate uses them.
 
 Application roots own their routes, backend Services and access policies.
 Do not attach [n8n][n8n] during qualification.
+
+### Enable the n8n listener
+
+1. Finish LAN and tailnet qualification first. Approve public Certificate
+   Transparency disclosure for the exact application hostname. Before apply,
+   confirm the shared production Issuer is Ready and owned by the runtime.
+   Check for both the `n8n-production` Certificate and the
+   `n8n-production-tls` Secret in `envoy-gateway-system`. Check Secret names
+   only. Stop if either already exists without ownership.
+2. Set `gateway_n8n_https.zone` to the approved private zone. Apply a saved
+   plan that adds the exact `n8n` hostname to the existing production
+   Issuer's solver and creates one separate Certificate. Preserve the
+   qualification hostname and account key. Verify the Certificate is Ready,
+   contains only the approved n8n name, chains to public trust, and leaves no
+   challenge TXT behind.
+3. Enable `private_gateway.n8n_https` in a second saved plan. It changes
+   only the existing Gateway. The new listener shares port 443 and the
+   reserved IP but uses its own hostname, TLS Secret and n8n-only namespace
+   selector. Preserve the existing qualification listener if it is still in use.
+4. Follow the [n8n attachment and DNS procedure][n8n-attach]. Do not publish
+   a public A, AAAA or CNAME record.
+
+To withdraw the application certificate, remove its DNS record and route
+first. If the qualification listener remains in use, disable only
+`private_gateway.n8n_https`. If n8n is the last listener, set
+`private_gateway = null` instead. Reject a rollback plan that brings back
+the HTTP pilot. Then set
+`gateway_n8n_https.request_certificate = false` while keeping the same zone.
+Wait for the Challenge and its TXT to disappear before removing the n8n
+solver name or generated TLS Secret. Keep the shared Issuer, its account
+Secret and credential while another certificate uses them.
 
 ## Upgrade and removal
 
@@ -184,3 +216,4 @@ the owning runtime state and RKE2 Helm controller, not a second Helm release.
 [fixture-namespaces]: examples/gateway-qualification-namespaces.yaml
 [fixture]: examples/gateway-qualification.yaml
 [n8n]: ../n8n/README.md
+[n8n-attach]: ../n8n/README.md#attach-private-https

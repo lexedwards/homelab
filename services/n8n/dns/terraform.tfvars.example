@@ -1,0 +1,7 @@
+# Copy to terraform.tfvars, fill the private connection and never commit it.
+# Supply the zone-authorised credential through TECHNITIUM_API_TOKEN.
+# technitium_server_url =
+# private_gateway = {
+#   zone    =
+#   address =
+# }

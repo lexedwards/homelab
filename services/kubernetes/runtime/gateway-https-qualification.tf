@@ -30,7 +30,7 @@ locals {
 }
 
 resource "kubernetes_manifest" "gateway_https_qualification_issuer" {
-  count = local.gateway_https_qualification_enabled ? 1 : 0
+  count = local.gateway_https_qualification_enabled || local.gateway_n8n_enabled ? 1 : 0
   manifest = {
     apiVersion = "cert-manager.io/v1"
     kind       = "Issuer"
@@ -43,7 +43,7 @@ resource "kubernetes_manifest" "gateway_https_qualification_issuer" {
         server              = "https://acme-v02.api.letsencrypt.org/directory"
         privateKeySecretRef = { name = "gateway-cloudflare-production-account" }
         solvers = [{
-          selector = { dnsNames = [local.gateway_https_qualification_hostname] }
+          selector = { dnsNames = compact([local.gateway_https_qualification_hostname, local.gateway_n8n_hostname]) }
           dns01 = {
             cloudflare = {
               apiTokenSecretRef = { name = "gateway-cloudflare-dns01", key = "api-token" }
