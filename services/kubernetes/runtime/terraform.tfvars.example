@@ -59,8 +59,9 @@
 # The Cilium pool and L2 policy must already be active. Use a reserved IP.
 # private_gateway = null
 # private_gateway = {
-#   pool    =
-#   address =
+#   pool                =
+#   address             =
+#   https_qualification = false
 # }
 #
 # Install the controller and CRDs only. An Issuer and Certificate are separate.
@@ -79,5 +80,12 @@
 # gateway_dns01_staging = null
 # gateway_dns01_staging = {
 #   hostname            =
+#   request_certificate = true
+# }
+#
+# Request a production gateway-check certificate only after staging succeeds.
+# gateway_https_qualification = null
+# gateway_https_qualification = {
+#   zone                =
 #   request_certificate = true
 # }

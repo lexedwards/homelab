@@ -1,8 +1,9 @@
 variable "private_gateway" {
-  description = "Existing Cilium pool and reserved private IPv4 address for the HTTP-only Gateway qualification listener. Null creates no listener."
+  description = "Existing Cilium pool and private IPv4 address for Gateway qualification. HTTPS requires an issued gateway-check certificate. Null creates no listener."
   type = object({
-    pool    = string
-    address = string
+    pool                = string
+    address             = string
+    https_qualification = optional(bool, false)
   })
   sensitive = true
   default   = null
@@ -17,10 +18,24 @@ variable "private_gateway" {
     )
     error_message = "The qualification listener requires Envoy Gateway, a named Cilium service pool, and one canonical private IPv4 address."
   }
+
+  validation {
+    condition     = var.private_gateway == null ? true : !var.private_gateway.https_qualification || try(var.gateway_https_qualification.request_certificate, false)
+    error_message = "HTTPS qualification requires the explicit production gateway-check Certificate request."
+  }
 }
 
 locals {
   private_gateway_enabled = nonsensitive(var.private_gateway != null) && local.envoy_enabled
+  private_gateway_https   = local.private_gateway_enabled ? nonsensitive(var.private_gateway.https_qualification) : false
+  private_gateway_tls = local.private_gateway_https ? {
+    hostname = local.gateway_https_qualification_hostname
+    tls = {
+      mode            = "Terminate"
+      certificateRefs = [{ group = "", kind = "Secret", name = local.gateway_https_qualification_secret }]
+    }
+  } : null
+  private_gateway_certificate = one(data.kubernetes_resource.private_gateway_certificate[*].object)
   private_gateway_address = local.private_gateway_enabled ? try(sum([
     for index, octet in split(".", var.private_gateway.address) : tonumber(octet) * pow(256, 3 - index)
   ]), null) : null
@@ -38,6 +53,16 @@ data "kubernetes_resource" "private_gateway_announcement" {
   api_version = "cilium.io/v2alpha1"
   kind        = "CiliumL2AnnouncementPolicy"
   metadata { name = "service-${var.private_gateway.pool}" }
+}
+
+data "kubernetes_resource" "private_gateway_certificate" {
+  count       = local.private_gateway_https && local.gateway_https_qualification_enabled ? 1 : 0
+  api_version = "cert-manager.io/v1"
+  kind        = "Certificate"
+  metadata {
+    name      = local.gateway_https_qualification_cert
+    namespace = "envoy-gateway-system"
+  }
 }
 
 resource "kubernetes_manifest" "private_gateway_class" {
@@ -111,10 +136,10 @@ resource "kubernetes_manifest" "private_gateway" {
           name  = kubernetes_manifest.private_gateway_proxy[0].manifest.metadata.name
         }
       }
-      listeners = [{
+      listeners = [merge({
         name     = "qualification"
-        protocol = "HTTP"
-        port     = 8080
+        protocol = local.private_gateway_https ? "HTTPS" : "HTTP"
+        port     = local.private_gateway_https ? 443 : 8080
         allowedRoutes = {
           kinds = [{ kind = "HTTPRoute" }]
           namespaces = {
@@ -122,7 +147,7 @@ resource "kubernetes_manifest" "private_gateway" {
             selector = { matchLabels = { "kubernetes.io/metadata.name" = "gateway-qualification" } }
           }
         }
-      }]
+      }, local.private_gateway_tls)]
     }
   }
   field_manager {
@@ -130,6 +155,22 @@ resource "kubernetes_manifest" "private_gateway" {
     force_conflicts = false
   }
   lifecycle {
+    precondition {
+      condition = !local.private_gateway_https || try(
+        local.private_gateway_certificate.spec.secretName == local.gateway_https_qualification_secret &&
+        local.private_gateway_certificate.spec.issuerRef.name == local.gateway_https_qualification_issuer &&
+        local.private_gateway_certificate.spec.issuerRef.kind == "Issuer" &&
+        one(local.private_gateway_certificate.spec.dnsNames) == local.gateway_https_qualification_hostname &&
+        anytrue([
+          for condition in local.private_gateway_certificate.status.conditions :
+          condition.type == "Ready" && condition.status == "True" &&
+          condition.observedGeneration == local.private_gateway_certificate.metadata.generation
+        ]),
+        false,
+      )
+      error_message = "The exact production qualification Certificate must already be Ready before creating its HTTPS listener."
+    }
+
     precondition {
       condition = try(
         !try(data.kubernetes_resource.private_gateway_pool[0].object.spec.disabled, false) &&
