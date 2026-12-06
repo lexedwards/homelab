@@ -169,6 +169,23 @@ run "HTTPS_listener_requires_an_explicit_production_certificate" {
   expect_failures = [var.private_gateway]
 }
 
+run "n8n_listener_requires_its_own_certificate_request" {
+  command = plan
+  variables {
+    observability = null
+    envoy_gateway = {
+      controller_archive = "/synthetic/controller.tgz"
+      crds_archive       = "/synthetic/crds.tgz"
+    }
+    private_gateway = {
+      pool      = "test-pool"
+      address   = "10.203.0.15"
+      n8n_https = true
+    }
+  }
+  expect_failures = [var.private_gateway]
+}
+
 run "private_listener_rejects_an_address_outside_the_selected_pool" {
   command = plan
   variables {

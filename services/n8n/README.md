@@ -70,13 +70,8 @@ plan or apply this root. Keep provider and shell tracing off.
    from the workload side. Use loopback-only `kubectl port-forward` to the
    `n8n-main` Service for owner enrollment and a Code-node smoke test. The
    chart's Helm test checks liveness, not database readiness.
-5. Set `private_gateway` only for an existing **private** HTTPS Gateway. Supply
-   the listener and exact namespace and pod labels of its dataplane. Confirm
-   the listener permits routes from `n8n`, the certificate matches the private
-   DNS name, and only approved LAN and tailnet clients reach the listener.
-   Verify `Accepted` and `ResolvedRefs` on the route, then test both an approved
-   and an unapproved client. A host-network or external proxy does not match the
-   pod selector. Leave the route off when there is no compatible private Gateway.
+5. After the platform qualifies trusted HTTPS, follow
+   [Attach private HTTPS](#attach-private-https). Leave the route off until then.
 
 By default, egress permits cluster DNS and the PostgreSQL destination. Supply
 approved HTTPS destination CIDRs for polling integrations, then verify the
@@ -89,6 +84,38 @@ PostgreSQL changes are not rolled back. Inspect migrations and fix the startup
 failure before reviewing a fresh plan. If Helm could not finish cleanup, stop
 and inspect release ownership rather than deleting Helm history or stored data
 to force a retry.
+
+## Attach private HTTPS
+
+1. Wait for the [exact n8n listener][gateway] to be Programmed. Set
+   `private_gateway` to that listener, its hostname, and the exact namespace
+   and labels of the Envoy dataplane pods. A host-network or external proxy
+   does not match the pod selector.
+2. Review a saved plan that updates only the Helm release and n8n NetworkPolicy.
+   The chart adds the HTTPRoute and uses its hostname for the editor and
+   webhook URLs. This change can restart the n8n pod; leave the release version,
+   storage, database, and OpenBao configuration unchanged.
+3. Verify `Accepted` and `ResolvedRefs` on the route, readiness over HTTPS,
+   and the HTTPS editor and webhook base URLs. Test against the reserved IP
+   with the approved hostname and normal TLS verification before publishing
+   DNS. Verify anonymous workflow access is denied and another namespace
+   cannot connect directly to the backend.
+4. From the separate `services/n8n/dns` root on canonical `main`, configure
+   the approved private zone and reserved Gateway IP using ignored inputs.
+   Inject `TECHNITIUM_API_TOKEN` for that zone and run `tofu init` and
+   `tofu plan -out=deployment.tfplan`. Expect one private A record only.
+   Check the authoritative private resolver for conflicts immediately before
+   applying the saved plan. This root does not access Kubernetes, OpenBao, or
+   other state. The DNS service owns the zone.
+5. Verify normal DNS and trusted HTTPS from the LAN and a tailnet client on
+   the qualified DNS path. If the tailnet relies on the internal exit node for
+   private DNS, select it for this check. The private record does not make
+   webhooks reachable to public callers.
+
+To withdraw access, remove the private record through its DNS state, then
+set `private_gateway = null` in the n8n root to remove the route and ingress
+rule. Keep the application and its data in place. Follow the Gateway procedure
+only if also withdrawing the platform listener and certificate.
 
 ## Data and operations
 
@@ -134,6 +161,7 @@ flowchart LR
 ```
 
 [chart]: https://docs.n8n.io/deploy/host-n8n/install-options/install-with-helm
+[gateway]: ../kubernetes/GATEWAY.md#enable-the-n8n-listener
 [csi]: ../kubernetes/SECRETS.md
 [nfs]: ../kubernetes/NFS.md#ownership-and-access
 [enrollment]: ../../modules/openbao-deployment-access/README.md#protected-credential-operations
