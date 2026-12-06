@@ -20,9 +20,9 @@ run "runtime_does_not_install_cert_manager_by_default" {
 run "gateway_dns01_staging_requires_a_public_DNS_view" {
   command = plan
   variables {
-    gateway_dns01_staging_hostname = "gateway-check.example.invalid"
+    gateway_dns01_staging = { hostname = "gateway-check.example.invalid" }
   }
-  expect_failures = [var.gateway_dns01_staging_hostname]
+  expect_failures = [var.gateway_dns01_staging]
 }
 
 run "cert_manager_requires_a_verified_connection" {

@@ -76,5 +76,8 @@
 # cert_manager_dns01_public_resolver =
 #
 # Request a staging certificate only after the resolver and token are ready.
-# gateway_dns01_staging_hostname = null
-# gateway_dns01_staging_hostname =
+# gateway_dns01_staging = null
+# gateway_dns01_staging = {
+#   hostname            =
+#   request_certificate = true
+# }

@@ -146,12 +146,15 @@ the installed cert-manager CRDs and the separately enrolled token Secret.
    Review and apply the plan only if it updates the existing cert-manager
    `HelmChart` and does not request a certificate. Verify both recursive
    nameserver flags in the replacement controller and wait for it to be Ready.
+   From the controller's network context or a disposable probe subject to
+   the same egress rules, check that the resolver is reachable and returns
+   the public DNS view for the challenge name.
 2. Confirm the credential Secret exists in `envoy-gateway-system`. Check for
    existing staging Issuer, Certificate, account key and TLS Secret names.
    Check the public challenge name for existing TXT or CNAME records. Stop
    on an ownership conflict instead of adopting or deleting anything.
 3. Under approval for staging DNS-01 writes, set
-   `gateway_dns01_staging_hostname` to the single approved test hostname.
+   `gateway_dns01_staging.hostname` to the single approved test hostname.
    Inspect the second plan. It should add only the namespaced
    `gateway-cloudflare-staging` Issuer and `gateway-check-staging`
    Certificate. The Issuer selects only that name and uses Let's Encrypt's
@@ -161,10 +164,24 @@ the installed cert-manager CRDs and the separately enrolled token Secret.
    issuer, without printing the private key. Confirm the public challenge
    TXT record disappears. Do not attach this untrusted certificate to a
    client listener.
-5. After the test, remove the staging resources through their owning runtime
-   state when no longer needed. Remove only their generated account key and
-   staging TLS Secret after checking for consumers. Keep the dedicated DNS
-   token separate. Request separate approval before production issuance.
+5. After the test, withdraw and clean up the staging request as described
+   below. Request separate approval before production issuance.
+
+#### Withdraw or abort staging issuance
+
+If issuance fails or stalls, do not create a second request. Set
+`gateway_dns01_staging.request_certificate = false` without changing the
+hostname. Apply a reviewed runtime plan that removes only the Certificate.
+Keep the Issuer, staging account key, DNS token, resolver and cert-manager
+controller available while cert-manager removes the owned Challenge and its
+TXT record. Do not strip a finalizer or delete a whole TXT recordset.
+
+Confirm the owned Challenges are gone and the public DNS view no longer
+returns the test's TXT value. If cleanup stalls, stop and diagnose it with
+those dependencies in place. Only then set `gateway_dns01_staging = null`
+to remove the Issuer in a separate plan. Remove only the generated staging
+account and TLS Secrets after confirming there are no consumers. Retain the
+dedicated DNS token.
 
 ## Upgrade and removal
 
