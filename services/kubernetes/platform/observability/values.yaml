@@ -260,8 +260,8 @@ collectors:
           drop: [ALL]
         seccompProfile: {type: RuntimeDefault}
       resources:
-        requests: {cpu: 100m, memory: 256MiB}
-        limits: {cpu: 500m, memory: 512MiB}
+        requests: {cpu: 100m, memory: 256Mi}
+        limits: {cpu: 500m, memory: 512Mi}
 
 selfReporting:
   enabled: false

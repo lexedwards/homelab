@@ -3,6 +3,7 @@ import argparse
 import hashlib
 import json
 from pathlib import Path
+import re
 import subprocess
 import tempfile
 
@@ -82,6 +83,10 @@ def validate_otlp_service(documents):
     extra_ports = {(port['port'], port['targetPort']) for port in collector['alloy']['extraPorts']}
     if extra_ports != {(4317, 4317), (4318, 4318)}:
         raise ValueError('The application Alloy collector must expose both OTLP container ports')
+    for field in ('requests', 'limits'):
+        memory = collector['alloy']['resources'][field]['memory']
+        if not re.fullmatch(r'[1-9][0-9]*[KMGTPE]i', str(memory)):
+            raise ValueError(f'Application Alloy memory {field} must use a Kubernetes binary quantity, such as 256Mi; got {memory!r}')
 
 
 if __name__ == '__main__':
