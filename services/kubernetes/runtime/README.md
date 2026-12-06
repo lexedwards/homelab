@@ -22,6 +22,7 @@ Each feature is independently optional:
 | `envoy_gateway` | Pinned Envoy Gateway controller and Envoy-only CRDs; no external listener |
 | `private_gateway` | Envoy GatewayClass, proxy and private HTTP listener for synthetic route qualification |
 | `cert_manager_chart_archive` | [cert-manager controller and its CRDs](../CERTIFICATES.md); no issuer or application certificate |
+| `gateway_dns01_credential_path` | Exact [OpenBao DNS-01 access](../CERTIFICATES.md#enroll-the-dns-01-credential); no token values or Kubernetes Secrets |
 
 Telemetry and private DNS need only the common API connection, not CSI/OpenBao
 workload integration. The secret platform accepts a nonempty reviewed worker

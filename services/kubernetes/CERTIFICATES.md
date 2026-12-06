@@ -50,18 +50,42 @@ namespaced Issuer. Qualify DNS-01 with the ACME staging server before
 requesting a publicly trusted certificate. Production issuance exposes the
 name in public certificate transparency logs.
 
-Provide a dedicated Cloudflare credential scoped to the approved zone and
-deliver it from OpenBao without committing the value or writing it to
-OpenTofu state. The native DNS-01 solver reads a Kubernetes Secret; the
-existing CSI platform does not sync Secrets. Choose and review a scoped
-delivery path before enrolling a token. Do not enable cluster-wide CSI sync
-or reuse another service's credential to get this install working.
+Enroll the DNS-01 credential separately. The native solver reads a
+Kubernetes Secret; the existing CSI platform does not sync Secrets.
+Do not enable cluster-wide CSI sync or reuse another service's token.
 
 The challenge self-check must see the public DNS view even when internal
 DNS overrides the application suffix. DNS-01 publishes a challenge TXT
 record, not a public address record. Keep the Gateway address in private DNS
 and verify trusted HTTPS from LAN and tailnet clients before attaching an
 application. See the [Gateway runbook][gateway].
+
+### Enroll the DNS-01 credential
+
+1. Use a dedicated Cloudflare token with DNS Edit and Zone Read for the
+   approved zone only. Verify the token and its zone privately. Keep its value
+   out of shell arguments, logs, OpenTofu and Git.
+2. Set the exact `gateway_dns01_credential_path` in ignored runtime inputs.
+   Review and apply a fresh canonical plan under separate authorization.
+   This creates only the bounded OpenBao policies and roles. The runtime does
+   not create the credential record or a Kubernetes Secret.
+3. Privately export `gateway_dns01_credential_access` from the owning runtime
+   root. Issue a writer and a separate reader from the named roles. For each
+   token, request `ttl=900s`, `explicit_max_ttl=900s`, non-renewable and no
+   default policy. Verify its returned policy and lifetime. The
+   [credential guide][credentials] explains writer custody.
+4. Use the writer to create the exact KV-v2 record with field `api_token` and
+   create-only CAS (`cas=0`). Supply the token over stdin. If the record already
+   exists, stop rather than overwrite it or fall back to the admin identity.
+5. Verify Kubernetes Secret encryption at rest. Use the reader to copy only
+   `api_token` into the `api-token` key in the `gateway-cloudflare-dns01`
+   Secret in `envoy-gateway-system`. Use a pipe into create, not a saved Secret
+   manifest or client-side apply. Stop if that Secret already exists. Revoke
+   both short-lived credentials after use.
+
+Cert-manager uses the stored Secret for renewal. The OpenBao record is the
+source of truth; rotation must update the projection explicitly. An Issuer
+and DNS-01 test remain separate from enrolling the token.
 
 ## Upgrade and removal
 
@@ -74,3 +98,4 @@ Do not delete the namespace or Helm release to retry a failed webhook.
 [support]: https://cert-manager.io/docs/releases/
 [helm]: https://cert-manager.io/docs/installation/helm/
 [gateway]: GATEWAY.md
+[credentials]: ../../modules/openbao-deployment-access/README.md#protected-credential-operations

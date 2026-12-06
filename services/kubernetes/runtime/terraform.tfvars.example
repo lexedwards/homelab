@@ -66,3 +66,7 @@
 # Install the controller and CRDs only. An Issuer and Certificate are separate.
 # cert_manager_chart_archive = null
 # cert_manager_chart_archive =
+#
+# OpenBao KV-v2 data path for a dedicated Gateway token, not its value.
+# gateway_dns01_credential_path = null
+# gateway_dns01_credential_path =
