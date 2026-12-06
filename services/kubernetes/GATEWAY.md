@@ -123,8 +123,14 @@ enable public forwarding, TLS, DNS changes, or an additional proxy scrape.
 2. With approval for public Certificate Transparency disclosure, set
    `gateway_https_qualification.zone` in the runtime inputs. Apply a separate
    saved plan that creates only the production `Issuer` and `Certificate` for
-   `gateway-check` in that zone. Wait for the Certificate to be Ready. Verify
-   its exact SAN and [public trust chain][certificates] without reading its private key.
+   `gateway-check` in that zone. Immediately before first apply, check
+   `envoy-gateway-system` for the `gateway-cloudflare-production` Issuer, the
+   `gateway-check-production` Certificate, and the `gateway-cloudflare-production-account`
+   and `gateway-check-production-tls` Secrets. Check Secret names only.
+   The plan does not show Secret reuse by cert-manager. Stop on a conflict
+   instead of adopting or deleting a resource. Wait for the Certificate to be
+   Ready. Verify its exact SAN and [public trust chain][certificates] without
+   reading its private key.
    Confirm that the public challenge TXT disappeared.
 3. Set `private_gateway.https_qualification = true` with the reserved pool and
    address. Apply a saved plan that adds only the GatewayClass, EnvoyProxy and
@@ -142,7 +148,9 @@ enable public forwarding, TLS, DNS changes, or an additional proxy scrape.
    `curl --resolve`. Do not bypass TLS verification. Once this succeeds, set
    `gateway_qualification_dns` in the Kubernetes infrastructure inputs to the
    same private zone and reserved address. Review a saved plan that creates
-   only one Technitium A record. Do not create any public address record.
+   only one Technitium A record. Immediately before apply, check the
+   authoritative private resolver for conflicting A, AAAA or CNAME records
+   again. Do not create any public address record.
 6. From the LAN and an independent tailnet client using the approved subnet
    route, resolve the test hostname through normal DNS and request it without
    a DNS override or TLS exception. Expect the reserved private IP and
