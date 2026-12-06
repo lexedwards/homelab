@@ -9,7 +9,7 @@ destinations:
     timeout: 5s
     metrics: {enabled: true}
     logs: {enabled: true}
-    traces: {enabled: false}
+    traces: {enabled: true}
     processors:
       transform:
         logs:
@@ -82,6 +82,24 @@ clusterEvents:
   labels:
     reason: reason
     node: node
+
+applicationObservability:
+  enabled: true
+  collector: application
+  destinations: [warehouse]
+  receivers:
+    otlp:
+      grpc: {enabled: true}
+      http: {enabled: true}
+  processors:
+    batch: {size: 512, maxSize: 1024}
+    resourceDetection: {enabled: false}
+    k8sattributes: {passthrough: true}
+    memoryLimiter: {enabled: true, limit: 192MiB}
+  connectors:
+    grafanaCloudMetrics: {enabled: false}
+  traces:
+    setSpanNameSemanticConvention: ""
 
 telemetryServices:
   kube-state-metrics:
@@ -217,6 +235,34 @@ collectors:
         forward_to = [otelcol.receiver.prometheus.warehouse.receiver]
       }
 
+  application:
+    presets: [singleton]
+    fullnameOverride: observability-application
+    controller:
+      nodeSelector:
+        homelab.io/role: worker
+      podLabels:
+        homelab.io/telemetry-role: application
+        homelab.io/telemetry-exporter: "true"
+    rbac:
+      create: false
+    serviceAccount:
+      automountServiceAccountToken: false
+    service:
+      enabled: false
+    alloy:
+      enableReporting: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 473
+        allowPrivilegeEscalation: false
+        capabilities:
+          drop: [ALL]
+        seccompProfile: {type: RuntimeDefault}
+      resources:
+        requests: {cpu: 100m, memory: 256MiB}
+        limits: {cpu: 500m, memory: 512MiB}
+
 selfReporting:
   enabled: false
 
@@ -268,6 +314,26 @@ replaceComponent:
       forward_to = [prometheus.relabel.cadvisor.receiver]
 
 extraObjects:
+  - apiVersion: v1
+    kind: Service
+    metadata:
+      name: observability-otlp
+      namespace: "{{ .Release.Namespace }}"
+    spec:
+      type: ClusterIP
+      selector:
+        homelab.io/telemetry-role: application
+      ports:
+        - name: otlp-grpc
+          protocol: TCP
+          appProtocol: grpc
+          port: 4317
+          targetPort: 4317
+        - name: otlp-http
+          protocol: TCP
+          appProtocol: http
+          port: 4318
+          targetPort: 4318
   - apiVersion: rbac.authorization.k8s.io/v1
     kind: ClusterRole
     metadata:

@@ -26,15 +26,28 @@ variables {
   integration_https_cidrs   = []
 }
 
-run "restricted_egress_permits_only_dns_and_postgresql" {
+run "restricted_egress_permits_only_dns_postgresql_and_application_otlp" {
   command = plan
 
   assert {
     condition = alltrue([
       for rule in one(kubernetes_network_policy_v1.n8n.spec).egress :
       length(rule.to) > 0 && length(rule.ports) > 0
-    ]) && length(one(kubernetes_network_policy_v1.n8n.spec).egress) == 2
-    error_message = "The default policy must permit only DNS and PostgreSQL."
+    ]) && length(one(kubernetes_network_policy_v1.n8n.spec).egress) == 3
+    error_message = "Restricted egress must have only three bounded rules."
+  }
+
+  assert {
+    condition = anytrue([
+      for rule in one(kubernetes_network_policy_v1.n8n.spec).egress :
+      toset([for port in rule.ports : "${port.protocol}/${port.port}"]) == toset(["TCP/4317", "TCP/4318"]) &&
+      try(
+        one(one(rule.to).namespace_selector).match_labels["kubernetes.io/metadata.name"] == "observability-system" &&
+        one(one(rule.to).pod_selector).match_labels["homelab.io/telemetry-role"] == "application",
+        false
+      )
+    ])
+    error_message = "Allow OTLP only to the application collector in observability-system."
   }
 }
 

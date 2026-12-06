@@ -33,6 +33,21 @@ resource "kubernetes_network_policy_v1" "n8n" {
       }
     }
 
+    egress {
+      to {
+        namespace_selector { match_labels = { "kubernetes.io/metadata.name" = "observability-system" } }
+        pod_selector { match_labels = { "homelab.io/telemetry-role" = "application" } }
+      }
+      ports {
+        protocol = "TCP"
+        port     = "4317"
+      }
+      ports {
+        protocol = "TCP"
+        port     = "4318"
+      }
+    }
+
     dynamic "egress" {
       for_each = length(var.integration_https_cidrs) > 0 ? [var.integration_https_cidrs] : []
       content {

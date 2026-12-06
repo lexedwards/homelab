@@ -73,7 +73,8 @@ plan or apply this root. Keep provider and shell tracing off.
 5. After the platform qualifies trusted HTTPS, follow
    [Attach private HTTPS](#attach-private-https). Leave the route off until then.
 
-By default, egress permits cluster DNS and the PostgreSQL destination.
+By default, egress permits cluster DNS, the PostgreSQL destination and the
+private [application OTLP receiver][application-otlp].
 Use `integration_https_cidrs` for approved HTTPS destinations. For a trusted
 instance, `allow_unrestricted_egress = true` lets n8n reach any destination
 and port, including private networks and telemetry endpoints. It does not
@@ -87,6 +88,15 @@ PostgreSQL changes are not rolled back. Inspect migrations and fix the startup
 failure before reviewing a fresh plan. If Helm could not finish cleanup, stop
 and inspect release ownership rather than deleting Helm history or stored data
 to force a retry.
+
+## Enable workflow tracing
+
+After the platform deploys the [application OTLP receiver][application-otlp]
+and the n8n NetworkPolicy is applied, open **Settings > OpenTelemetry**. Enable
+tracing and enter `http://observability-otlp.observability-system.svc.cluster.local:4318`
+as the endpoint. Use **HTTP/protobuf** and keep the default trace path
+(`/v1/traces`). Select **Send test trace** and confirm the span appears in Tempo
+before saving. No unrestricted egress or warehouse credentials are needed.
 
 ## Attach private HTTPS
 
@@ -167,6 +177,7 @@ flowchart LR
 
 [chart]: https://docs.n8n.io/deploy/host-n8n/install-options/install-with-helm
 [gateway]: ../kubernetes/GATEWAY.md#enable-the-n8n-listener
+[application-otlp]: ../kubernetes/OBSERVABILITY.md#application-otlp
 [csi]: ../kubernetes/SECRETS.md
 [nfs]: ../kubernetes/NFS.md#ownership-and-access
 [enrollment]: ../../modules/openbao-deployment-access/README.md#protected-credential-operations

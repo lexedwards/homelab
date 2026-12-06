@@ -16,7 +16,7 @@ Each feature is independently optional:
 
 | Input | Owned configuration |
 | --- | --- |
-| `observability` | Pinned monitoring chart, namespace and bounded Kubernetes/Cilium policies; metrics/logs/events export to the warehouse |
+| `observability` | Pinned monitoring chart, bounded policies and a private [application OTLP Service](../OBSERVABILITY.md#application-otlp); exports telemetry to the warehouse |
 | `secrets_platform` | CSI/provider charts, verified worker SELinux preparation/readiness labels, TokenReview role and OpenBao Kubernetes auth |
 | `private_dns_forwarding` | Native CoreDNS conditional forwarding for one exact private suffix |
 | `envoy_gateway` | Pinned Envoy Gateway controller and Envoy-only CRDs; no external listener |

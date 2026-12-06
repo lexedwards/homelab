@@ -5,14 +5,14 @@ locals {
   envoy_metrics_enabled = local.observability_enabled && local.envoy_enabled
   observability_values = local.observability_enabled ? merge(local.observability_base, {
     cluster = { name = var.observability.cluster_name }
-    collectors = {
+    collectors = merge(local.observability_base.collectors, {
       cluster = merge(local.observability_base.collectors.cluster, {
         extraConfig = local.envoy_metrics_enabled ? join("\n", [
           local.observability_base.collectors.cluster.extraConfig,
           file("${path.module}/../platform/observability/envoy-controller.alloy"),
         ]) : local.observability_base.collectors.cluster.extraConfig
       })
-    }
+    })
     destinations = {
       warehouse = merge(local.observability_base.destinations.warehouse, {
         url = var.observability.warehouse_url
@@ -243,6 +243,38 @@ resource "kubernetes_network_policy_v1" "observability_export" {
   }
 }
 
+resource "kubernetes_network_policy_v1" "observability_application_ingest" {
+  count = local.observability_enabled ? 1 : 0
+  metadata {
+    name      = "application-otlp"
+    namespace = kubernetes_namespace_v1.observability[0].metadata[0].name
+  }
+  spec {
+    pod_selector { match_labels = { "homelab.io/telemetry-role" = "application" } }
+    policy_types = ["Ingress"]
+    ingress {
+      from {
+        namespace_selector { match_labels = { "kubernetes.io/metadata.name" = "n8n" } }
+        pod_selector {
+          match_labels = {
+            "app.kubernetes.io/name"      = "n8n"
+            "app.kubernetes.io/instance"  = "n8n"
+            "app.kubernetes.io/component" = "main"
+          }
+        }
+      }
+      ports {
+        protocol = "TCP"
+        port     = "4317"
+      }
+      ports {
+        protocol = "TCP"
+        port     = "4318"
+      }
+    }
+  }
+}
+
 resource "kubernetes_manifest" "observability_chart" {
   count = local.observability_enabled ? 1 : 0
   manifest = {
@@ -270,6 +302,7 @@ resource "kubernetes_manifest" "observability_chart" {
     kubernetes_network_policy_v1.observability_state_metrics,
     kubernetes_network_policy_v1.observability_envoy_metrics,
     kubernetes_network_policy_v1.observability_export,
+    kubernetes_network_policy_v1.observability_application_ingest,
     kubernetes_manifest.observability_api_identity,
     kubernetes_manifest.observability_node_identities,
   ]
