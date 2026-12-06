@@ -12,6 +12,21 @@ variable "cert_manager_chart_archive" {
   }
 }
 
+variable "cert_manager_dns01_public_resolver" {
+  description = "Optional HTTPS DNS-over-HTTPS resolver for cert-manager DNS-01 self-checks against the public DNS view."
+  type        = string
+  sensitive   = true
+  default     = null
+
+  validation {
+    condition = var.cert_manager_dns01_public_resolver == null ? true : (
+      var.cert_manager_chart_archive != null &&
+      can(regex("^https://([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z]{2,63}/dns-query$", var.cert_manager_dns01_public_resolver))
+    )
+    error_message = "DNS-01 self-checks require cert-manager and a credential-free HTTPS DNS-over-HTTPS hostname ending in /dns-query."
+  }
+}
+
 locals {
   cert_manager_enabled  = nonsensitive(var.cert_manager_chart_archive != null && var.cluster_api != null)
   cert_manager_platform = "${path.module}/../platform/cert-manager"
@@ -49,7 +64,13 @@ resource "kubernetes_manifest" "cert_manager" {
       timeout         = "10m0s"
       failurePolicy   = "retry"
       backOffLimit    = 0
-      valuesContent   = file("${local.cert_manager_platform}/values.yaml")
+      valuesContent = var.cert_manager_dns01_public_resolver == null ? file("${local.cert_manager_platform}/values.yaml") : yamlencode(merge(
+        yamldecode(file("${local.cert_manager_platform}/values.yaml")),
+        {
+          dns01RecursiveNameservers     = var.cert_manager_dns01_public_resolver
+          dns01RecursiveNameserversOnly = true
+        },
+      ))
     }
   }
   field_manager {

@@ -10,6 +10,19 @@ run "runtime_does_not_install_cert_manager_by_default" {
     condition     = length(kubernetes_namespace_v1.cert_manager) == 0 && length(kubernetes_manifest.cert_manager) == 0
     error_message = "Certificate management must remain off until explicitly enabled."
   }
+
+  assert {
+    condition     = length(kubernetes_manifest.gateway_dns01_staging_issuer) == 0 && length(kubernetes_manifest.gateway_dns01_staging_certificate) == 0
+    error_message = "The runtime must not request a staging certificate by default."
+  }
+}
+
+run "gateway_dns01_staging_requires_a_public_DNS_view" {
+  command = plan
+  variables {
+    gateway_dns01_staging_hostname = "gateway-check.example.invalid"
+  }
+  expect_failures = [var.gateway_dns01_staging_hostname]
 }
 
 run "cert_manager_requires_a_verified_connection" {

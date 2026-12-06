@@ -23,6 +23,8 @@ Each feature is independently optional:
 | `private_gateway` | Envoy GatewayClass, proxy and private HTTP listener for synthetic route qualification |
 | `cert_manager_chart_archive` | [cert-manager controller and its CRDs](../CERTIFICATES.md); no issuer or application certificate |
 | `gateway_dns01_credential_path` | Exact [OpenBao DNS-01 access](../CERTIFICATES.md#enroll-the-dns-01-credential); no token values or Kubernetes Secrets |
+| `cert_manager_dns01_public_resolver` | Public DNS-over-HTTPS endpoint for cert-manager DNS-01 self-checks only |
+| `gateway_dns01_staging_hostname` | Explicit [staging Issuer and Certificate](../CERTIFICATES.md#qualify-staging-issuance) for one approved hostname |
 
 Telemetry and private DNS need only the common API connection, not CSI/OpenBao
 workload integration. The secret platform accepts a nonempty reviewed worker
