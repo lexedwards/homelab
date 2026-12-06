@@ -17,6 +17,7 @@ grouping does not add a Python packaging/deployment framework.
 `prepare-provider-directory.py` prepares SELinux filesystem labels, not Kubernetes
 Node labels. `download-chart.py` serves both secrets and observability.
 `backup-recovery-custody.py` writes an attestation, not a backup of token values.
+`render-gateway-https.py` renders the synthetic HTTPS fixture without applying it.
 
 Manual preparation/issuance/enrollment tools are not implicitly called by
 `make validate`. `prepare-recovery.py` creates and verifies a fresh off-node point

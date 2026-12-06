@@ -7,7 +7,7 @@ local preparation and checks.
 | Root | Owns | Requires a running Kubernetes API? |
 | --- | --- | --- |
 | [bootstrap](bootstrap/README.md) | External backup/configuration buckets and OpenBao bootstrap/value-enrollment authorization | No |
-| [infrastructure](infrastructure/README.md) | Proxmox VMs, DNS, immutable installation and verified-SSH enrollment | No for VM recovery planning |
+| [infrastructure](infrastructure/README.md) | Proxmox VMs, Technitium records, immutable installation and verified-SSH enrollment | No for VM recovery planning |
 | [runtime](runtime/README.md) | API-managed telemetry, mounted workload secrets, private DNS forwarding and the [Envoy Gateway controller](GATEWAY.md) | Yes |
 
 Each root has its own state. Keep bootstrap resources through VM replacement:

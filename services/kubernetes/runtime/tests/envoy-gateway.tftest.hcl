@@ -144,10 +144,29 @@ run "private_listener_uses_only_the_requested_Cilium_address" {
   assert {
     condition = (
       one(kubernetes_manifest.private_gateway[0].manifest.spec.listeners).allowedRoutes.namespaces.selector.matchLabels["kubernetes.io/metadata.name"] == "gateway-qualification" &&
-      one(one(kubernetes_manifest.private_gateway[0].manifest.spec.listeners).allowedRoutes.kinds).kind == "HTTPRoute"
+      one(one(kubernetes_manifest.private_gateway[0].manifest.spec.listeners).allowedRoutes.kinds).kind == "HTTPRoute" &&
+      one(kubernetes_manifest.private_gateway[0].manifest.spec.listeners).protocol == "HTTP" &&
+      one(kubernetes_manifest.private_gateway[0].manifest.spec.listeners).port == 8080
     )
     error_message = "The qualification listener must only attach HTTP routes from its owned synthetic namespace."
   }
+}
+
+run "HTTPS_listener_requires_an_explicit_production_certificate" {
+  command = plan
+  variables {
+    observability = null
+    envoy_gateway = {
+      controller_archive = "/synthetic/controller.tgz"
+      crds_archive       = "/synthetic/crds.tgz"
+    }
+    private_gateway = {
+      pool                = "test-pool"
+      address             = "10.203.0.15"
+      https_qualification = true
+    }
+  }
+  expect_failures = [var.private_gateway]
 }
 
 run "private_listener_rejects_an_address_outside_the_selected_pool" {

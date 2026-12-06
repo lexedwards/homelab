@@ -115,10 +115,57 @@ enable public forwarding, TLS, DNS changes, or an additional proxy scrape.
    redirect. Remove the owned fixtures and the temporary HTTP listener after
    qualification.
 
-Application roots own their routes, backend Services, and access policies.
-Before attaching [n8n][n8n] through its `private_gateway` input, verify a
-separate HTTPS listener, [trusted TLS][certificates], private DNS, LAN and tailnet
-reachability, and the application namespace's attachment permission.
+### Qualify private HTTPS
+
+1. Complete [staging issuance][staging]. Confirm that the reserved IP is still
+   free and that the Gateway objects, fixture namespaces, and test DNS record
+   have no conflicting owner.
+2. With approval for public Certificate Transparency disclosure, set
+   `gateway_https_qualification.zone` in the runtime inputs. Apply a separate
+   saved plan that creates only the production `Issuer` and `Certificate` for
+   `gateway-check` in that zone. Immediately before first apply, check
+   `envoy-gateway-system` for the `gateway-cloudflare-production` Issuer, the
+   `gateway-check-production` Certificate, and the `gateway-cloudflare-production-account`
+   and `gateway-check-production-tls` Secrets. Check Secret names only.
+   The plan does not show Secret reuse by cert-manager. Stop on a conflict
+   instead of adopting or deleting a resource. Wait for the Certificate to be
+   Ready. Verify its exact SAN and [public trust chain][certificates] without
+   reading its private key.
+   Confirm that the public challenge TXT disappeared.
+3. Set `private_gateway.https_qualification = true` with the reserved pool and
+   address. Apply a saved plan that adds only the GatewayClass, EnvoyProxy and
+   Gateway. The listener checks that the exact Certificate is already Ready,
+   then terminates HTTPS on port 443. It replaces the HTTP pilot listener and
+   accepts routes only from the qualification namespace.
+4. Use the same restricted fixture namespaces as the HTTP pilot. Render the
+   fixture with
+   `python3 -B scripts/checks/render-gateway-https.py '<private-zone>'` from
+   `services/kubernetes`. Dry-run it against the API before applying. Both
+   routes use the test hostname; the one from the denied namespace must report
+   `NotAllowedByListeners`. Verify the backend policy denies direct access and
+   the Envoy Service still has only the reserved IP, Cilium L2 and no NodePorts.
+5. From the LAN, test HTTPS with the test hostname and reserved IP using
+   `curl --resolve`. Do not bypass TLS verification. Once this succeeds, set
+   `gateway_qualification_dns` in the Kubernetes infrastructure inputs to the
+   same private zone and reserved address. Review a saved plan that creates
+   only one Technitium A record. Immediately before apply, check the
+   authoritative private resolver for conflicting A, AAAA or CNAME records
+   again. Do not create any public address record.
+6. From the LAN and an independent tailnet client using the approved subnet
+   route, resolve the test hostname through normal DNS and request it without
+   a DNS override or TLS exception. Expect the reserved private IP and
+   `gateway-qualification`. An on-link test or a request from the subnet router
+   itself does not qualify the tailnet client path.
+
+If the test must be withdrawn, first remove the private record and fixtures,
+then set `private_gateway = null` to remove the listener. Withdraw the
+Certificate with `gateway_https_qualification.request_certificate = false`.
+Keep the Issuer, controller and credential available until the Challenge and
+its TXT value are gone. Then remove the production qualification Issuer and
+only its generated account and TLS Secrets, after checking for consumers.
+
+Application roots own their routes, backend Services and access policies.
+Do not attach [n8n][n8n] during qualification.
 
 ## Upgrade and removal
 
@@ -133,6 +180,7 @@ the owning runtime state and RKE2 Helm controller, not a second Helm release.
 
 [exposure]: SERVICE-EXPOSURE.md
 [certificates]: CERTIFICATES.md
+[staging]: CERTIFICATES.md#qualify-staging-issuance
 [fixture-namespaces]: examples/gateway-qualification-namespaces.yaml
 [fixture]: examples/gateway-qualification.yaml
 [n8n]: ../n8n/README.md

@@ -15,6 +15,11 @@ run "runtime_does_not_install_cert_manager_by_default" {
     condition     = length(kubernetes_manifest.gateway_dns01_staging_issuer) == 0 && length(kubernetes_manifest.gateway_dns01_staging_certificate) == 0
     error_message = "The runtime must not request a staging certificate by default."
   }
+
+  assert {
+    condition     = length(kubernetes_manifest.gateway_https_qualification_issuer) == 0 && length(kubernetes_manifest.gateway_https_qualification_certificate) == 0
+    error_message = "The runtime must not request a production qualification certificate by default."
+  }
 }
 
 run "gateway_dns01_staging_requires_a_public_DNS_view" {

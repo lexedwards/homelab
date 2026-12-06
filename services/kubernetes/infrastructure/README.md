@@ -66,6 +66,11 @@ nothing. Do not introduce simultaneous file/API owners for native Helm config.
 See the service's [NFS](../NFS.md), [exposure](../SERVICE-EXPOSURE.md) and
 [observability](../OBSERVABILITY.md) guides.
 
+`gateway_qualification_dns` publishes only the synthetic Gateway's private A
+record in the existing Technitium zone. Enable it after the reserved address
+serves trusted HTTPS, using the [Gateway procedure](../GATEWAY.md#qualify-private-https).
+This root owns the record, not the zone, and has no Kubernetes API dependency.
+
 ## Lifecycle and verification
 
 Both VM roles are protected by default. Disable protection only through a
