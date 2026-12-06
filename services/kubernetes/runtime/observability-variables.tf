@@ -1,5 +1,5 @@
 variable "observability" {
-  description = "Opt-in metrics collection. Published ingestion origin, exact collector IPv4/port, DNS resolver and reviewed node/API networks are private inputs, not cross-service state reads."
+  description = "Opt-in Kubernetes and application telemetry. Published warehouse origin, exact IPv4/port, DNS resolver and reviewed node/API networks are private inputs, not cross-service state reads."
   type = object({
     cluster_name        = string
     warehouse_url       = string

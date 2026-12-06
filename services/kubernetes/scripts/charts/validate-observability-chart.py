@@ -10,7 +10,7 @@ import yaml
 
 
 def main():
-    parser = argparse.ArgumentParser(description='Verify the pinned chart, render synthetic metrics values, and run native Alloy validation without cluster access.')
+    parser = argparse.ArgumentParser(description='Verify the pinned chart, private OTLP Service, and native Alloy configuration without cluster access.')
     parser.add_argument('--chart', type=Path, required=True)
     parser.add_argument('--helm', default='helm')
     parser.add_argument('--alloy', default='alloy')
@@ -33,10 +33,12 @@ def main():
         args.helm, 'template', 'observability', str(args.chart),
         '--namespace', 'observability-system', '--kube-version', '1.36.6', *values,
     ], check=True, capture_output=True, text=True, timeout=60).stdout
+    documents = [document for document in yaml.safe_load_all(rendered) if isinstance(document, dict)]
+    validate_otlp_service(documents)
     with tempfile.TemporaryDirectory(prefix='observability-validate-') as directory:
         validated = 0
-        for document in yaml.safe_load_all(rendered):
-            if not isinstance(document, dict) or document.get('kind') != 'ConfigMap':
+        for document in documents:
+            if document.get('kind') != 'ConfigMap':
                 continue
             for name, content in document.get('data', {}).items():
                 if name.endswith('.alloy'):
@@ -47,6 +49,39 @@ def main():
                     print(f"Validated {document['metadata']['name']} with Alloy {pin['alloy_version']}")
         if not validated:
             raise ValueError('Chart rendered no Alloy configurations to validate')
+
+
+def validate_otlp_service(documents):
+    services = [
+        document['spec'] for document in documents
+        if document.get('kind') == 'Service'
+        and document['metadata']['name'] == 'observability-otlp'
+        and document['metadata'].get('namespace') == 'observability-system'
+    ]
+    if len(services) != 1:
+        raise ValueError('Expected one observability-otlp Service in observability-system')
+    service, = services
+    if service.get('type') != 'ClusterIP' or service.get('externalIPs') or service.get('clusterIP') == 'None':
+        raise ValueError('OTLP Service must use a private, non-headless ClusterIP')
+    ports = {
+        (port['name'], port['port'], port['targetPort'], port['protocol'])
+        for port in service['ports']
+    }
+    if ports != {('otlp-grpc', 4317, 4317, 'TCP'), ('otlp-http', 4318, 4318, 'TCP')}:
+        raise ValueError('OTLP Service must expose only TCP 4317 (gRPC) and 4318 (HTTP)')
+    collectors = [
+        document['spec'] for document in documents
+        if document.get('kind') == 'Alloy'
+        and service['selector'].items() <= document['spec']['controller'].get('podLabels', {}).items()
+    ]
+    if len(collectors) != 1:
+        raise ValueError('OTLP Service must select only the application Alloy collector')
+    collector, = collectors
+    if collector.get('service', {}).get('enabled') is not False:
+        raise ValueError('Application Alloy must not expose its default admin Service')
+    extra_ports = {(port['port'], port['targetPort']) for port in collector['alloy']['extraPorts']}
+    if extra_ports != {(4317, 4317), (4318, 4318)}:
+        raise ValueError('The application Alloy collector must expose both OTLP container ports')
 
 
 if __name__ == '__main__':

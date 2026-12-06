@@ -4,9 +4,9 @@ The opt-in API runtime defines a pinned Grafana Kubernetes Monitoring release.
 Its worker-hosted collector scrapes kubelet, resource, cAdvisor, API-server,
 kube-state-metrics and Cilium endpoints and exports cumulative OTLP metrics to
 warehouse Alloy. The same collector watches Kubernetes events and collects
-stdout/stderr from all pods through the API, then exports logs over OTLP. This is
-configuration alone, not deployed acceptance. Live acceptance belongs in the
-owning tracker issues.
+stdout/stderr from all pods through the API, then exports logs over OTLP. A
+separate Alloy collector accepts application OTLP. Deployment and live
+acceptance are separate from configuration.
 
 Node CPU/memory and readiness/pressure coverage does not require Node Exporter,
 host mounts or a control-plane collector. Full host-device monitoring and
@@ -67,6 +67,35 @@ Applications must not disclose secrets. Optional collection redaction is separat
 defence in depth, not a way to hide unsafe logging. Do not emit real credentials
 as a smoke test or export the same event through both SDK logs and stdout.
 
+## Application OTLP
+
+Approved workloads use the `observability-otlp` ClusterIP Service. Both
+transports accept logs, metrics and traces.
+
+| `OTEL_EXPORTER_OTLP_PROTOCOL` | `OTEL_EXPORTER_OTLP_ENDPOINT` |
+| --- | --- |
+| `http/protobuf` | `http://observability-otlp.observability-system.svc.cluster.local:4318` |
+| `grpc` | `http://observability-otlp.observability-system.svc.cluster.local:4317` |
+
+Use the base URL with this environment variable. With OTLP HTTP, the exporter
+adds the signal-specific `/v1/` path. Set a stable `OTEL_SERVICE_NAME` and use
+cumulative temporality for metrics; the warehouse converter drops delta metrics.
+Keep stdout collection as the only path for any log event already sent there.
+
+The app-facing connection is plaintext and has no OTLP credentials. The
+ClusterIP is not exposed through a Gateway or external address. Default-deny
+policies restrict ingress to approved pod and namespace selectors. n8n main is
+the first approved sender. For each additional sender, add a receiver ingress
+rule for its workload and, if its egress is restricted, allow both OTLP ports to
+the application collector. The receiver does not need Kubernetes API access and
+forwards all three signals over the existing bounded warehouse HTTP export path.
+
+After an authorized rollout, confirm the Service has ready endpoints. From
+approved test senders, emit synthetic logs, cumulative metrics and traces over
+each transport and confirm them in Loki, Mimir and Tempo. Verify an unapproved
+pod cannot connect. For n8n, use [Send test trace][n8n-otel] and confirm the span
+in Tempo; a successful test in n8n only proves receiver acceptance.
+
 ## Inputs and ownership
 
 Use the canonical `services/kubernetes/runtime` root and its existing protected
@@ -90,11 +119,11 @@ Set `observability` in ignored runtime inputs:
   private collector-to-warehouse exception. This does not bypass kubelet/API TLS.
 
 The runtime owns one native RKE2 HelmChart, its namespace and network policies.
-The chart owns the namespace-scoped Alloy Operator, collector, restricted
-kube-state-metrics deployment and explicit collector RBAC. The operator cannot
-create ClusterRoles. Collectors cannot read Secrets or ConfigMaps and do not use
-administrative client certificates. Existing warehouse deployment/state remains
-separate; supply its published endpoint rather than reading its state.
+The chart owns the namespace-scoped Alloy Operator, both collectors, the OTLP
+Service, the restricted kube-state-metrics deployment and collector RBAC. The
+operator cannot create ClusterRoles. Collectors cannot read Secrets or ConfigMaps
+and do not use administrative client certificates. The warehouse is managed
+separately; supply its published endpoint rather than reading its state.
 
 Cilium assigns reserved identities to API-server and node endpoints. CIDR-only
 egress policies do not cover those identities. The runtime therefore also owns
@@ -115,11 +144,11 @@ Node discovery uses verified kubelet CA and IP identity. The pinned chart's
 experimental component-replacement interface removes its default TLS bypass.
 Chart upgrades require rerendering and revalidation of all three replacements.
 
-The collector is one StatefulSet replica to avoid duplicate singleton scrapes.
-Its queues use memory, not a persistent volume. Restart loses queued data; this
-is not an HA or lossless pipeline. Scrapes, export requests, retries, batch sizes,
-memory and CPU are bounded in the maintained values. Resource limits are initial
-budgets, not measured capacity guarantees.
+The cluster collector is one StatefulSet replica to avoid duplicate scrapes. The
+application receiver is a separate Deployment with one replica. Both use
+in-memory queues and lose queued data on restart. Neither is highly available
+or lossless. Scrapes, export requests, retries, batch sizes, memory and CPU are
+bounded. Resource limits are initial budgets, not measured capacity guarantees.
 
 ## Local verification
 
@@ -134,11 +163,12 @@ make observability-chart-validate \
   HELM='<helm-binary>' ALLOY='<chart-matching-alloy-binary>'
 ```
 
-This checks the package digest, native Helm lint/render and native Alloy
-configuration with synthetic inputs. It starts no collectors and contacts no
-cluster or warehouse. It needs Python, PyYAML and the two native tools. Invalid
-packages, version mismatch, render failure, missing configs or Alloy errors fail
-the command. It does not establish collector authorization or network enforcement.
+This checks the package digest, native Helm lint/render, the rendered private
+OTLP Service and native Alloy configuration with synthetic inputs. It starts no
+collectors and contacts no cluster or warehouse. It needs Python, PyYAML, Helm
+and Alloy. Invalid packages, version mismatch, render failure, missing configs or
+Alloy errors fail the command. It does not establish collector authorization or
+network enforcement.
 
 ## Review and rollout
 
@@ -229,4 +259,5 @@ not lost in-memory telemetry. Deployment and outage evidence belongs in the
 owning tracker issues, not a claim inferred from these procedures.
 
 [decision]: ../../docs/adrs/013-kubernetes-telemetry-collection.md
+[n8n-otel]: ../n8n/README.md#enable-workflow-tracing
 [cilium]: SERVICE-EXPOSURE.md#prepare-and-review
