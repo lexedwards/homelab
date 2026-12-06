@@ -30,9 +30,10 @@
 # storage_class_name =
 
 # Optional
-# storage_size            = "10Gi"
-# integration_https_cidrs = []
-# private_gateway         = null
+# storage_size              = "10Gi"
+# integration_https_cidrs   = []
+# allow_unrestricted_egress = false
+# private_gateway           = null
 # private_gateway = {
 #   hostname           =
 #   name               =

@@ -49,6 +49,11 @@ resource "kubernetes_network_policy_v1" "n8n" {
       }
     }
 
+    dynamic "egress" {
+      for_each = var.allow_unrestricted_egress ? [true] : []
+      content {}
+    }
+
     dynamic "ingress" {
       for_each = local.gateway_enabled ? [var.private_gateway] : []
       content {
