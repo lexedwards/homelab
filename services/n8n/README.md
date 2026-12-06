@@ -102,7 +102,9 @@ to force a retry.
    cannot connect directly to the backend.
 4. From the separate `services/n8n/dns` root on canonical `main`, configure
    the approved private zone and reserved Gateway IP using ignored inputs.
-   Inject `TECHNITIUM_API_TOKEN` for that zone and run `tofu init` and
+   Supply `TECHNITIUM_API_TOKEN` with View, Modify, and Delete on the approved
+   zone for publication and rollback. A record-only token can limit these
+   permissions to that zone; no global administration is needed. Run `tofu init` and
    `tofu plan -out=deployment.tfplan`. Expect one private A record only.
    Check the authoritative private resolver for conflicts immediately before
    applying the saved plan. This root does not access Kubernetes, OpenBao, or

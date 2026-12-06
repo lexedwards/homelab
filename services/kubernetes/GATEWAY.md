@@ -190,7 +190,10 @@ Do not attach [n8n][n8n] during qualification.
    a public A, AAAA or CNAME record.
 
 To withdraw the application certificate, remove its DNS record and route
-first, then disable `private_gateway.n8n_https`. Set
+first. If the qualification listener remains in use, disable only
+`private_gateway.n8n_https`. If n8n is the last listener, set
+`private_gateway = null` instead. Reject a rollback plan that brings back
+the HTTP pilot. Then set
 `gateway_n8n_https.request_certificate = false` while keeping the same zone.
 Wait for the Challenge and its TXT to disappear before removing the n8n
 solver name or generated TLS Secret. Keep the shared Issuer, its account
