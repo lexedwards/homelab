@@ -70,3 +70,14 @@
 # OpenBao KV-v2 data path for a dedicated Gateway token, not its value.
 # gateway_dns01_credential_path = null
 # gateway_dns01_credential_path =
+#
+# Use an approved public DNS-over-HTTPS resolver for DNS-01 self-checks.
+# cert_manager_dns01_public_resolver = null
+# cert_manager_dns01_public_resolver =
+#
+# Request a staging certificate only after the resolver and token are ready.
+# gateway_dns01_staging = null
+# gateway_dns01_staging = {
+#   hostname            =
+#   request_certificate = true
+# }
