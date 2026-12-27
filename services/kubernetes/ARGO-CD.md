@@ -6,6 +6,9 @@ leaves applications disabled by default. The optional sample uses a separate
 enrolment step. Neither step provisions repository credentials or enables
 notifications.
 
+Use the [GitOps delivery rehearsal](../../docs/gitops-delivery-rehearsal.md)
+to verify installation, promotion and recovery on a disposable fixture.
+
 ## Install
 
 1. Obtain the chart archive and its `.prov` from the [pinned release][release].

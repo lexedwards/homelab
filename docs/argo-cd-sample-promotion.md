@@ -7,6 +7,9 @@ image repository; the release ref supplies only its digest. The workflow has
 no cluster credentials. When recovery is enabled, it reads the separate
 reporter's health checks and can restore a verified Git pin.
 
+See the [delivery rehearsal and Talos handoff][rehearsal] for the isolated
+verification sequence and the inputs to a later onboarding.
+
 ## Before activation
 
 Merging the [workflow][workflow] does not enable it. Keep the repository
@@ -166,3 +169,4 @@ protected `release-pins` tree with the same one-file schema. The producer SHA
 is read from its current `main`; do not supply it as a dispatch input.
 
 [workflow]: ../.github/workflows/argo-cd-sample-promotion.yml
+[rehearsal]: gitops-delivery-rehearsal.md
