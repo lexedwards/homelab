@@ -272,6 +272,21 @@ resource "kubernetes_network_policy_v1" "observability_application_ingest" {
         port     = "4318"
       }
     }
+    ingress {
+      from {
+        namespace_selector { match_labels = { "kubernetes.io/metadata.name" = "talos" } }
+        pod_selector {
+          match_labels = {
+            "app.kubernetes.io/name"     = "talos"
+            "app.kubernetes.io/instance" = "talos"
+          }
+        }
+      }
+      ports {
+        protocol = "TCP"
+        port     = "4318"
+      }
+    }
   }
 }
 

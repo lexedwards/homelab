@@ -37,25 +37,35 @@ run "runtime_preserves_both_collectors_and_sends_traces_to_the_warehouse" {
   }
 }
 
-run "application_otlp_ingress_allows_only_n8n_main_on_both_ports" {
+run "application_otlp_ingress_separates_http_only_talos_from_n8n_main" {
   command = plan
 
   assert {
     condition = (
       one(one(kubernetes_network_policy_v1.observability_application_ingest[0].spec).pod_selector).match_labels["homelab.io/telemetry-role"] == "application" &&
-      toset([
-        for port in one(one(kubernetes_network_policy_v1.observability_application_ingest[0].spec).ingress).ports :
-        "${port.protocol}/${port.port}"
-      ]) == toset(["TCP/4317", "TCP/4318"]) &&
-      one(one(one(one(kubernetes_network_policy_v1.observability_application_ingest[0].spec).ingress).from).namespace_selector).match_labels == tomap({
-        "kubernetes.io/metadata.name" = "n8n"
-      }) &&
-      one(one(one(one(kubernetes_network_policy_v1.observability_application_ingest[0].spec).ingress).from).pod_selector).match_labels == tomap({
-        "app.kubernetes.io/name"      = "n8n"
-        "app.kubernetes.io/instance"  = "n8n"
-        "app.kubernetes.io/component" = "main"
-      })
+      { for rule in one(kubernetes_network_policy_v1.observability_application_ingest[0].spec).ingress :
+        one(one(rule.from).namespace_selector).match_labels["kubernetes.io/metadata.name"] => {
+          labels = one(one(rule.from).pod_selector).match_labels
+          ports  = toset([for port in rule.ports : "${port.protocol}/${port.port}"])
+        }
+        } == {
+        n8n = {
+          labels = tomap({
+            "app.kubernetes.io/name"      = "n8n"
+            "app.kubernetes.io/instance"  = "n8n"
+            "app.kubernetes.io/component" = "main"
+          })
+          ports = toset(["TCP/4317", "TCP/4318"])
+        }
+        talos = {
+          labels = tomap({
+            "app.kubernetes.io/name"     = "talos"
+            "app.kubernetes.io/instance" = "talos"
+          })
+          ports = toset(["TCP/4318"])
+        }
+      }
     )
-    error_message = "Only n8n main in the n8n namespace may reach application Alloy, and only on TCP 4317 and 4318."
+    error_message = "Restrict Talos to OTLP/HTTP while preserving both transports for n8n main."
   }
 }

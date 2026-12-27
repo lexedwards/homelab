@@ -27,6 +27,7 @@ Use placeholders even in synthetic documentation examples.
     - [Networked Storage](#networked-storage)
     - [Kubernetes](#kubernetes)
     - [n8n](#n8n)
+    - [Talos Sentinel](#talos-sentinel)
     - [Service Proxy](#service-proxy)
     - [Home Assistant](#home-assistant)
     - [Media Server](#media-server)
@@ -164,6 +165,12 @@ does not establish the replacement's backup, restore or telemetry readiness.
 the official Helm chart, the shared PostgreSQL database, and OpenBao CSI files.
 The HTTPS route stays off until an existing private Gateway listener is
 approved. Live acceptance is not yet recorded.
+
+### Talos Sentinel
+
+[Talos Sentinel](services/talos/README.md) defines the private receiver's
+RKE2 identity, OpenBao file access and network policies. GitOps owns the
+workload. Intake stays closed until an operator selects a private sender.
 
 ### Service Proxy
 

@@ -1,0 +1,26 @@
+# Copy to terraform.tfvars and assign required values. Never commit that file.
+
+# -----------------------------------------------------------------------------
+# Provider
+# -----------------------------------------------------------------------------
+# Inject VAULT_TOKEN separately. Use a protected kubeconfig.
+# Required
+# cluster_api = {
+#   kubeconfig_path =
+#   api_host        =
+# }
+# openbao = {
+#   endpoint    =
+#   auth_mount  =
+#   audience    =
+#   kv_api_path =
+# }
+
+# -----------------------------------------------------------------------------
+# Network
+# -----------------------------------------------------------------------------
+# Required
+# postgresql_ipv4 =
+
+# Optional: replace null with an object containing namespace and application.
+# private_sender = null
