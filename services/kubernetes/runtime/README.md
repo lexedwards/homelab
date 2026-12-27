@@ -30,6 +30,7 @@ Each feature is independently optional:
 | `argo_cd_chart_archive` | [Private Argo CD](../ARGO-CD.md), its CRDs and an empty default project; no enrolled applications |
 | `argo_cd_sample_enabled` | [Optional GitOps sample enrolment](../ARGO-CD.md#enrol-the-sample) after Argo CD is installed, including its dedicated namespace, permissions, AppProject and Application |
 | `argo_cd_sample_release` | [Protected-ref delivery](../ARGO-CD.md#use-the-protected-release-ref) for the sample, using a reviewed chart pinned by OCI digest |
+| `argo_cd_sample_reporter` | [Outbound GitHub Checks reporter](../ARGO-CD.md#report-the-running-release), with its GitHub App key mounted through Secrets Store CSI |
 
 Telemetry and private DNS need only the common API connection, not CSI/OpenBao
 workload integration. The secret platform accepts a nonempty reviewed worker
