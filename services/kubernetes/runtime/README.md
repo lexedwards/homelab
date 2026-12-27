@@ -27,6 +27,7 @@ Each feature is independently optional:
 | `gateway_dns01_staging` | Explicit [staging Issuer and Certificate](../CERTIFICATES.md#qualify-staging-issuance) for one approved hostname |
 | `gateway_https_qualification` | Production Certificate for `gateway-check` in the approved private zone; no listener on its own |
 | `gateway_n8n_https` | Separate production Certificate for `n8n` in the approved private zone, using the shared production Issuer |
+| `argo_cd_chart_archive` | [Private Argo CD](../ARGO-CD.md), its CRDs and an empty default project; no enrolled applications |
 
 Telemetry and private DNS need only the common API connection, not CSI/OpenBao
 workload integration. The secret platform accepts a nonempty reviewed worker
@@ -64,9 +65,9 @@ removal rather than bypassing state ownership. External OpenBao/warehouse servic
 and stored values are not destroyed by this root.
 
 Observability and secret-platform plans download pinned charts over verified
-HTTPS and check their bytes. Envoy Gateway and cert-manager use locally
-supplied, checksum-verified OCI chart archives. See the
-[Gateway](../GATEWAY.md) and [cert-manager](../CERTIFICATES.md) runbooks.
+HTTPS and check their bytes. Envoy Gateway, cert-manager and Argo CD use locally
+supplied, checksum-verified chart archives. See the [Gateway](../GATEWAY.md),
+[cert-manager](../CERTIFICATES.md) and [Argo CD](../ARGO-CD.md) runbooks.
 Offline mocked tests establish configuration behavior, not API/SSH authorization,
 network enforcement, chart readiness or warehouse ingestion. Native chart/Alloy
 inspection is separately available through the service Makefile.

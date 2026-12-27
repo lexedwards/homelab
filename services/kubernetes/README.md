@@ -8,7 +8,7 @@ local preparation and checks.
 | --- | --- | --- |
 | [bootstrap](bootstrap/README.md) | External backup/configuration buckets and OpenBao bootstrap/value-enrollment authorization | No |
 | [infrastructure](infrastructure/README.md) | Proxmox VMs, Technitium records, immutable installation and verified-SSH enrollment | No for VM recovery planning |
-| [runtime](runtime/README.md) | API-managed telemetry, mounted workload secrets, private DNS forwarding and the [Envoy Gateway controller](GATEWAY.md) | Yes |
+| [runtime](runtime/README.md) | API-managed telemetry, mounted workload secrets, private DNS forwarding, [Envoy Gateway](GATEWAY.md) and [Argo CD](ARGO-CD.md) | Yes |
 
 Each root has its own state. Keep bootstrap resources through VM replacement:
 destroying compute must not destroy snapshots or the independent token source.
@@ -55,5 +55,5 @@ moving files.
 
 Operating guides: [recovery](RECOVERY.md), [backups](BACKUP.md),
 [lifecycle](LIFECYCLE.md), [secrets](SECRETS.md), [observability](OBSERVABILITY.md),
-and [private Gateway](GATEWAY.md).
+[private Gateway](GATEWAY.md), and [Argo CD](ARGO-CD.md).
 See [ADR 017](../../docs/adrs/017-kubernetes-deployment-roots.md) for the boundary.
