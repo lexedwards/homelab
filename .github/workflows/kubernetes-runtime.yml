@@ -5,6 +5,8 @@ on:
     paths:
       - '.github/workflows/kubernetes-runtime.yml'
       - 'services/kubernetes/**'
+      - 'services/talos/**'
+      - 'modules/kubernetes-openbao-access/**'
       - 'modules/openbao-deployment-access/**'
       - 'scripts/check-service-boundaries.py'
 
@@ -28,5 +30,7 @@ jobs:
           tofu_wrapper: false
       - run: make init
       - run: make validate
+      - run: make -C services/talos init validate
+        working-directory: .
       - run: make -C .. argo-cd-sample-validate
       - run: python3 -B -m unittest discover -s ../scripts/gitops -p test_report_release.py

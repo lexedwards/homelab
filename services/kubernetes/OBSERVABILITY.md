@@ -84,10 +84,10 @@ Keep stdout collection as the only path for any log event already sent there.
 
 The app-facing connection is plaintext and has no OTLP credentials. The
 ClusterIP is not exposed through a Gateway or external address. Default-deny
-policies restrict ingress to approved pod and namespace selectors. n8n main is
-the first approved sender. For each additional sender, add a receiver ingress
-rule for its workload and, if its egress is restricted, allow both OTLP ports to
-the application collector. The receiver does not need Kubernetes API access and
+policies restrict ingress to approved pod and namespace selectors. n8n main
+can use both transports. [Talos Sentinel](../talos/README.md) uses OTLP/HTTP
+for traces only. For each additional sender, match receiver ingress and
+workload egress to the required transport. The receiver does not need Kubernetes API access and
 forwards all three signals over the existing bounded warehouse HTTP export path.
 
 After an authorized rollout, confirm the Service has ready endpoints. From
