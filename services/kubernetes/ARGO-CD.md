@@ -112,6 +112,30 @@ desired state in reviewed Git; manual cluster edits will not persist.
 Automatic pruning is off, and the sync refuses a resource tracked by another
 Application. No existing workload should be adopted.
 
+### Use the protected release ref
+
+The default sample continues to read the chart and initial pin from reviewed
+Git. To switch it to automated releases, first review the GitHub rules and
+verify the writer can update only the protected release ref. Bootstrap that
+ref with one lowercase digest in `digests/argo-cd-sample.digest`. Confirm that
+the reviewed GHCR chart and pinned image are readable from the target cluster
+over verified TLS before switching.
+
+Set `argo_cd_sample_release` in ignored runtime inputs. Supply the untagged
+chart and image repositories and the reviewed chart's OCI digest. The plan
+should replace the Application's single source with these ordered sources:
+
+1. The reviewed OCI chart at its immutable digest. Its configuration fixes the
+   image repository independently of the release ref.
+2. The protected Homelab release ref, used only to read the digest file. This
+   source has no application path and cannot supply additional manifests.
+
+Argo CD reports those source revisions in that order. Verify the chart digest
+and release commit in both the desired and operation result revisions before
+treating the reported status as evidence about a release. Do not enable the
+writer until the sample is healthy at its initial pin and the reporting path
+is qualified.
+
 ### Remove the sample
 
 Review removal separately. Set `enabled = false` under `automated` in the
