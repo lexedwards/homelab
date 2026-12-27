@@ -32,9 +32,31 @@ jobs:
         run: |
           sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
           sudo apt-get install --yes --no-install-recommends postgresql-19
-      - name: Enroll both applications and exercise migration and rotation privileges
+      - name: Check application and rotation boundaries on a private Unix socket
         run: |
-          pg_virtualenv -v 19 psql -X -v ON_ERROR_STOP=1 -d postgres \
-            -f config/n8n-roles.sql -c '\connect postgres' -f config/talos-roles.sql \
-            -c 'SET ROLE talos; CREATE TABLE public.migration_probe (id bigint PRIMARY KEY);' \
-            -c '\connect postgres' -c 'SET ROLE openbao_talos; ALTER ROLE talos PASSWORD NULL;'
+          export PATH="/usr/lib/postgresql/19/bin:$PATH"
+          PGHOST=$(mktemp -d)
+          export PGHOST PGDATA="$PGHOST/data"
+          initdb -U postgres --auth-local=trust --auth-host=reject
+          pg_ctl -o "-k $PGHOST -h ''" -l "$PGHOST/server.log" -w start
+          trap 'pg_ctl -m fast -w stop' EXIT
+
+          sql() { psql -X -w -v ON_ERROR_STOP=1 -v VERBOSITY=verbose "$@"; }
+          denied() {
+            if sql "$@" 2>"$PGHOST/error"; then
+              echo "Unexpected success: $*" >&2
+              exit 1
+            fi
+            grep -E 'FATAL: +permission denied for database|ERROR: +42501: +permission denied to alter role' "$PGHOST/error"
+          }
+
+          sql -U postgres -d postgres -f config/n8n-roles.sql
+          sql -U postgres -d postgres -f config/talos-roles.sql
+          sql -U talos -d talos -c 'CREATE TABLE public.migration_probe (id bigint PRIMARY KEY)'
+          sql -U n8n -d n8n -c 'SELECT 1'
+          sql -U openbao_talos -d postgres -c 'ALTER ROLE talos PASSWORD NULL'
+          sql -U openbao_n8n -d postgres -c 'ALTER ROLE n8n PASSWORD NULL'
+          denied -U talos -d n8n -c 'SELECT 1'
+          denied -U n8n -d talos -c 'SELECT 1'
+          denied -U openbao_talos -d postgres -c 'ALTER ROLE n8n PASSWORD NULL'
+          denied -U openbao_n8n -d postgres -c 'ALTER ROLE talos PASSWORD NULL'
