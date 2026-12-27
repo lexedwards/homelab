@@ -80,7 +80,7 @@ these reads show the handoff boundaries. Keep their output private.
 gh api "repos/${FIXTURE_REPO:?}/git/ref/heads/release-pins" --jq '.object.sha'
 gh api "repos/${FIXTURE_REPO:?}/commits/${RELEASE:?}" \
   --jq '{sha, parents: [.parents[].sha], verified: .commit.verification.verified,
-    files: [.files[] | {path: .filename, status, patch}]}'
+    message: .commit.message, files: [.files[] | {path: .filename, status, patch}]}'
 gh api "repos/${FIXTURE_REPO:?}/commits/${RELEASE:?}/check-runs" \
   --method GET -f check_name=argocd-sample-rollout -f filter=all --paginate
 kubectl --kubeconfig "${FIXTURE_KUBECONFIG:?}" -n argocd \
@@ -199,9 +199,46 @@ distinct clock seconds. Read the single Check Run from the expected App,
 verify its `external_id` is `argo-cd-sample:<release SHA>`, and compare the
 parsed `output.text` with the current Kubernetes observations. Confirm the
 timestamps before invoking the writer. For host-side verification and writes,
-run the tracked [writer][writer] in `verify` and `write` phases with the
-workflow's fixture inputs, a read-only verifier token and a separate
-repository-scoped Contents token only for `write`. Record which operations
+use the tracked [writer][writer] from the reviewed Homelab revision. The host
+needs GitHub CLI, Docker Buildx with `imagetools inspect`, and a read-only
+`PROMOTION_READ_TOKEN` for the fixture repositories. Set `PRODUCER_REPO`,
+`PRODUCER_WORKFLOW` (filename only) and `PRODUCER_IMAGE` to the reviewed
+fixture producer. Keep those inputs and `PROMOTION_READ_TOKEN` exported. In
+the same shell, supply the fixture context that Actions normally sets:
+
+```bash
+umask 077
+work=$(mktemp -d)
+plan="$work/plan.json"
+export GITHUB_OUTPUT="$work/output"
+: > "$GITHUB_OUTPUT"
+export PROMOTION_REPOSITORY="${FIXTURE_REPO:?}" GITHUB_REPOSITORY="$FIXTURE_REPO"
+export GITHUB_REF=refs/heads/main GITHUB_EVENT_NAME=workflow_dispatch
+GITHUB_SHA=$(gh api "repos/$FIXTURE_REPO/branches/main" --jq '.commit.sha')
+GITHUB_REF_PROTECTED=$(gh api "repos/$FIXTURE_REPO/branches/main" --jq '.protected')
+export GITHUB_SHA GITHUB_REF_PROTECTED
+export PROMOTION_ENABLED=true RECOVERY_ENABLED=true
+export REPORTER_APP_ID="${FIXTURE_REPORTER_APP_ID:?}" REPORTER_CHART_DIGEST="${CHART_DIGEST:?}"
+writer=.github/scripts/argo_cd_sample_promotion.py
+verify_status=0
+env -u PROMOTION_WRITE_TOKEN python3 -I -B "$writer" verify "$plan" || verify_status=$?
+```
+
+`GITHUB_SHA` and `GITHUB_REF_PROTECTED` describe the actual disposable
+repository's reviewed `main`; the context above does not dispatch a workflow.
+Proceed only if verification exited zero and the new output contains
+`ready=true`. Otherwise inspect the result and discard the plan. For a
+verified write, mint a separate repository-scoped Contents installation token
+from the fixture writer App and supply it as `FIXTURE_CONTENTS_TOKEN`:
+
+```bash
+test "$verify_status" -eq 0 && grep -Fxq 'ready=true' "$GITHUB_OUTPUT" &&
+  PROMOTION_WRITE_TOKEN="${FIXTURE_CONTENTS_TOKEN:?}" python3 -I -B "$writer" write "$plan"
+```
+
+Revoke the Contents token, clear it from the shell, and remove the private
+plan and output files. After an ambiguous result, check the authenticated
+release head before starting a fresh verification. Record which operations
 ran through the adapter instead of the workflow or CronJob.
 
 Replaying a pre-staged correction verifies convergence only. To demonstrate
