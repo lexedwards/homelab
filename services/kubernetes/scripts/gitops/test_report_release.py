@@ -389,6 +389,47 @@ class ReporterTest(unittest.TestCase):
         self.assertEqual(("neutral", FIRST, None), tuple(self.evidence()[field] for field in
                          ("conclusion", "observed_at", "previous_failure_at")))
 
+    def actionable_failure(self):
+        self.degrade_candidate()
+        self.assertEqual("failure", self.run_report())
+        self.now = NEXT
+        self.assertEqual("failure", self.run_report())
+        self.assertEqual(FIRST, self.evidence()["previous_failure_at"])
+
+    def test_same_second_contradictory_evidence_invalidates_failure(self):
+        for recovered in (True, False):
+            with self.subTest(recovered=recovered):
+                self.setUp()
+                self.actionable_failure()
+                if recovered:
+                    self.kube.objects = cluster()
+                else:
+                    self.pods[0]["metadata"]["uid"] = "aaaa0000-0000-0000-0000-000000000009"
+                self.assertEqual("inconclusive", self.run_report())
+                self.assertEqual(("neutral", NEXT, None), tuple(self.evidence()[field] for field in
+                                 ("conclusion", "observed_at", "previous_failure_at")))
+
+    def test_refreshed_application_retains_known_release_for_invalidation(self):
+        self.actionable_failure()
+        self.kube.objects = cluster()
+        self.now = LATER
+        application_reads = 0
+
+        def refreshing_kube(method, path):
+            nonlocal application_reads
+            value = self.kube(method, path)
+            if path == APP_PATH:
+                application_reads += 1
+                value["metadata"]["resourceVersion"] = str(application_reads)
+            return value
+
+        clock = datetime.fromisoformat(self.now.replace("Z", "+00:00")).timestamp()
+        with patch.object(reporter.time, "time", return_value=clock):
+            self.assertEqual("inconclusive", reporter.run(self.config, refreshing_kube, self.github,
+                                                         lambda _: "secret-app-jwt"))
+        self.assertEqual(("neutral", LATER, None), tuple(self.evidence()[field] for field in
+                         ("conclusion", "observed_at", "previous_failure_at")))
+
     def test_failure_heartbeat_requires_reobserving_after_check_lookup(self):
         self.degrade_candidate()
         self.assertEqual("failure", self.run_report())

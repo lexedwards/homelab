@@ -352,9 +352,19 @@ def observe(config, kube):
         pods = items(kube("GET", POD_PATH + SELECTOR), "v1", "PodList")
         workload = rollout(deployment, replicasets, pods, image, health)
         # Bracket the separate workload reads with checks for concurrent changes.
-        if not unchanged(kube, APP_PATH, app["metadata"]):
+        try:
+            latest = kube("GET", APP_PATH)
+            latest_release = application_release(config, latest)
+        except ResponseError as error:
+            if error.status != 404:
+                raise
             return None
-        if not unchanged(kube, DEPLOYMENT_PATH, deployment["metadata"]):
+        except (EvidenceError, AttributeError, KeyError, TypeError, ValueError):
+            return None
+        if latest_release != release:
+            return None
+        if (latest["metadata"]["resourceVersion"] != app["metadata"]["resourceVersion"]
+                or not unchanged(kube, DEPLOYMENT_PATH, deployment["metadata"])):
             return release
         observation = Observation(release.release_sha, config.chart_digest, image.split("@", 1)[1], finished,
                                   release.application_uid, *workload)
@@ -519,11 +529,15 @@ def publish(config, kube, github, token, release):
     if before is not None and now < before:
         return "inconclusive"
     if observation is not None:
-        if now == before:
-            return observation.conclusion if same else "inconclusive"
+        if now == before and same:
+            return observation.conclusion
         operation_finished = datetime.fromisoformat(observation.operation_finished[:-1]).replace(tzinfo=timezone.utc)
-        if now < operation_finished:
-            return "inconclusive"
+        if now == before or now < operation_finished:
+            if old.get("conclusion") != "failure":
+                return "inconclusive"
+            observation = None
+            semantic = evidence_for(config, latest, observation)
+            same = False
 
     previous_failure = prior["observed_at"] if same and semantic["conclusion"] == "failure" else None
     evidence = dict(semantic, observed_at=now.isoformat(timespec="seconds").replace("+00:00", "Z"),
