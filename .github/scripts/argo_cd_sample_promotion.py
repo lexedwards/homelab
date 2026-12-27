@@ -164,7 +164,10 @@ class RolloutCheck:
         observed = timestamp(self.payload["observed_at"])
         previous = timestamp(self.payload["previous_failure_at"])
         require(timedelta(0) <= utc_now() - observed <= FAILURE_WINDOW
-                and timedelta(0) < observed - previous <= FAILURE_WINDOW, reason)
+                 and timedelta(0) < observed - previous <= FAILURE_WINDOW, reason)
+
+    def confirms_fresh_success(self):
+        return self.healthy and timedelta(0) <= utc_now() - timestamp(self.payload["observed_at"]) <= FAILURE_WINDOW
 
 
 @dataclass(frozen=True)
@@ -201,9 +204,11 @@ class Reporter:
             return None
         run, = owned
         require(run.get("head_sha") == release.sha and run.get("external_id") == f"{APPLICATION}:{release.sha}"
-                and run.get("status") == "completed" and type(run.get("id")) is int and run["id"] > 0
-                and run.get("conclusion") in ("success", "failure"),
-                "Malformed owned reporter Check Run.")
+                 and run.get("status") == "completed" and type(run.get("id")) is int and run["id"] > 0
+                 and run.get("conclusion") in ("success", "failure", "neutral"),
+                 "Malformed owned reporter Check Run.")
+        if run["conclusion"] == "neutral":
+            return None
         text = run["output"]["text"]
         require(isinstance(text, str) and len(text) <= 16384, "Missing or oversized reporter evidence.")
         try:
@@ -410,9 +415,9 @@ def current_check(github, target, producer, reporter, release, recovery_enabled)
     require(reporter is not None, "Set reviewed reporter pins before verifying a release correction.")
     check = reporter.check(github, target, producer, release)
     if release.rejected_source is not None:
-        require(check is not None and check.healthy,
+        require(check is not None and check.confirms_fresh_success(),
                 "Correction is not confirmed healthy on its own SHA; use manual recovery if it failed.")
-    require(check is not None, "No owned rollout Check Run for the current release; inspect the reporter.")
+    require(check is not None, "No conclusive owned rollout Check Run for the current release; inspect the reporter.")
     return check
 
 

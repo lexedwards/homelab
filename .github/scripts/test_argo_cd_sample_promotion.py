@@ -515,7 +515,7 @@ class RecoveryTests(unittest.TestCase):
         with self.assertRaisesRegex(promotion.Rejected, "Duplicate owned"):
             self.apply(plan)
         self.github.checks[RELEASE_SHA] = [foreign, wrong_name]
-        with self.assertRaisesRegex(promotion.Rejected, "No owned"):
+        with self.assertRaisesRegex(promotion.Rejected, "No conclusive owned"):
             self.verify()
         self.github.checks[RELEASE_SHA] = [foreign] * 1000 + [owned]
         with self.assertRaisesRegex(promotion.Rejected, "pagination limit"):
@@ -526,7 +526,7 @@ class RecoveryTests(unittest.TestCase):
         owned, = self.github.checks[RELEASE_SHA]
         for field, value in [
             ("head_sha", HEALTHY_SHA), ("external_id", "wrong"), ("status", "in_progress"),
-            ("id", "23"), ("conclusion", "neutral"),
+            ("id", "23"), ("conclusion", "cancelled"),
         ]:
             with self.subTest(field=field):
                 self.github.checks[RELEASE_SHA] = [dict(owned, **{field: value})]
@@ -582,6 +582,7 @@ class RecoveryTests(unittest.TestCase):
         failed, = self.github.checks[RELEASE_SHA]
         replacements = [
             (rollout_check(RELEASE_SHA, DIGEST, 23, "success"), "check changed"),
+            (dict(failed, conclusion="neutral"), "check changed"),
             (rollout_check(RELEASE_SHA, DIGEST, 24, "failure", previous=-80), "check changed"),
             (rollout_check(RELEASE_SHA, DIGEST, 23, "failure", observed=-181, previous=-220), "two fresh"),
         ]
@@ -642,6 +643,9 @@ class RecoveryTests(unittest.TestCase):
         old_check, = self.github.checks[HEALTHY_SHA]
         self.github.checks[CORRECTION_SHA] = [old_check]
         with self.assertRaisesRegex(promotion.Rejected, "Malformed owned"):
+            self.verify()
+        self.github.checks[CORRECTION_SHA] = [rollout_check(CORRECTION_SHA, OLD_DIGEST, 25, "success", observed=-181)]
+        with self.assertRaisesRegex(promotion.Rejected, "not confirmed healthy"):
             self.verify()
         self.github.checks[CORRECTION_SHA] = [rollout_check(CORRECTION_SHA, OLD_DIGEST, 25, "success")]
         for fence, message in [(PREVIOUS_SHA, "promoted source"), (FAILED_SOURCE, "rejected source")]:
