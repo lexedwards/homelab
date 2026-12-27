@@ -97,3 +97,8 @@
 #   zone                =
 #   request_certificate = true
 # }
+# -----------------------------------------------------------------------------
+# Argo CD — Optional, private control plane only
+# -----------------------------------------------------------------------------
+# argo_cd_chart_archive = null
+# argo_cd_chart_archive =
