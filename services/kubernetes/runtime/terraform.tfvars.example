@@ -98,7 +98,9 @@
 #   request_certificate = true
 # }
 # -----------------------------------------------------------------------------
-# Argo CD — Optional, private control plane only
+# Argo CD — Optional
 # -----------------------------------------------------------------------------
 # argo_cd_chart_archive = null
 # argo_cd_chart_archive =
+# Enable only after the Argo CD install and read-only Git credential enrollment.
+# argo_cd_sample_enabled = false

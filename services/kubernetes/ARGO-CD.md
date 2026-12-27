@@ -2,7 +2,8 @@
 
 The Kubernetes runtime optionally installs Argo CD for Git-based application
 delivery. [ADR 018][adr] explains release ownership and recovery. This install
-does not enrol applications, configure a repository credential or enable
+leaves applications disabled by default. The optional sample uses a separate
+enrolment step. Neither step provisions repository credentials or enables
 notifications.
 
 ## Install
@@ -42,6 +43,92 @@ and fix the cause. Under rollout approval, check that the failed Job still
 belongs to the `argocd` HelmChart, then delete that Job alone. The Helm controller
 recreates it and keeps ownership of the release. Check the replacement Job and
 workloads before proceeding; an empty OpenTofu plan does not prove readiness.
+
+## Enrol the sample
+
+1. Complete the base install first. The sample plan needs the installed
+   Application and AppProject CRDs to validate their schemas. If upgrading
+   the base install, apply its chart values separately. Confirm that
+   `argocd-cm` sets `resource.respectRBAC: strict` so the controller can skip
+   kinds it cannot list without wider read permissions.
+2. Under separate credential approval, register the exact Git URL from
+   [`argo-cd-sample.tf`][sample-config] as an Opaque Secret in `argocd`.
+   Label it `argocd.argoproj.io/secret-type: repository` and set its data fields
+   `type` to `git`, `url` to that URL, and `project` to `argo-cd-sample`.
+   Use a credential restricted to read-only access to that one repository.
+   Keep it in protected custody outside Git and OpenTofu. Do not create a
+   prefix-based `repo-creds` Secret or disable TLS verification.
+3. Keep the platform enabled and set `argo_cd_sample_enabled = true` in
+   the ignored runtime inputs. Review a fresh saved plan. Stop if it changes
+   the base install, default project or another workload. The sample adds a
+   namespace, a deny-all NetworkPolicy, a Role and its binding, a
+   credential-free in-cluster destination record, an AppProject and an
+   Application. Apply only the inspected plan.
+4. Wait for `argo-cd-sample` to report **Synced** and **Healthy**. Confirm its
+   revision is from the reviewed `main` branch and its Deployment image is
+   pinned to the digest in [`release.digest`][sample-pin].
+
+OpenTofu owns these enrolment and isolation objects. Argo CD renders the Helm
+chart from Git and owns only the sample Deployment; it does not create a Helm
+release. The project permits that one source, the in-cluster API and the
+`argo-cd-sample` namespace, and only the namespaced Deployment kind. The
+controller uses its mounted service account. The sample grant allows only
+Deployment writes and read access to Pods and ReplicaSets in that namespace.
+Use this namespace only for the sample. The sample has no application
+credentials or listener, and its grant cannot write to another namespace.
+
+### Verify reconciliation
+
+Run the Helm render and invalid-digest checks without cluster credentials:
+
+```bash
+make -C services/kubernetes argo-cd-sample-validate
+```
+
+The chart accepts one lowercase `sha256` digest through `imageDigest`.
+The Application passes the raw digest file with Helm's file parameter, not
+as a values manifest. The registry and repository are fixed by the chart.
+
+Use an approved **isolated fixture** for changes in the following checks:
+
+1. Record the Application's Git revision, Synced/Healthy status and live
+   Deployment image. Scale the sample Deployment to zero. Observe the changed
+   replica field, then wait for it to return to one and the Application to
+   report Synced/Healthy at the same revision.
+2. Clone the Application only in the fixture and change its destination to a
+   different namespace. Confirm Argo CD reports that the destination is not
+   permitted. With the allowed destination restored, point a test Application
+   at synthetic chart revisions that target a different namespace explicitly
+   or emit a cluster-scoped object. Request sync for each revision as a fixture
+   administrator. Confirm both operations fail and the forbidden changes
+   are absent.
+3. Compare an unrelated workload before and after the denied attempts. Its
+   identity, spec and readiness must be unchanged. Use `kubectl auth can-i`
+   with controller impersonation to confirm Kubernetes also denies Deployment
+   writes in the unrelated namespace and the cluster-scoped write.
+
+Self-heal corrects edits to managed fields without a new commit. Change
+desired state in reviewed Git; manual cluster edits will not persist.
+Automatic pruning is off, and the sync refuses a resource tracked by another
+Application. No existing workload should be adopted.
+
+### Remove the sample
+
+Review removal separately. Set `enabled = false` under `automated` in the
+Application's OpenTofu declaration and apply that saved change before removing
+workloads. Confirm `spec.syncPolicy.automated.enabled` is `false` and no sync is
+in progress. The Application has no cascading deletion finalizer; the
+controller does not have delete permission in the sample namespace.
+
+Confirm the namespace contains only the disposable sample and no data or
+unrelated workloads. Delete the sample Deployment and verify its Pods have
+terminated while the deny-all policy is still in place. Remove the namespace
+destruction guard in a reviewed change and set
+`argo_cd_sample_enabled = false`. Inspect the saved plan and apply it only if
+it removes the sample objects and leaves the base install unchanged. Verify
+removal before deleting the dedicated repository Secret and revoking its
+credential. To retain any workload, stop before namespace deletion and arrange
+a separate ownership transfer.
 
 ## Access and rotate credentials
 
@@ -115,8 +202,9 @@ For an upgrade, verify the new chart and review its CRDs and rendered RBAC,
 network policies and Services. Follow upstream's supported version sequence,
 review the saved plan and repeat rollout and access checks after apply.
 
-Before removing Argo CD, export the non-secret Application and AppProject
-definitions and explicitly decide what happens to any enrolled resources.
+Remove the sample first if it is enrolled. Before removing Argo CD, export the
+non-secret Application and AppProject definitions and explicitly decide what
+happens to any enrolled resources.
 Application finalizers can delete managed workloads. On an empty install,
 review a separate change to remove the HelmChart and its destruction guard first.
 Let RKE2 finish the uninstall. Review namespace and CRD removal separately:
@@ -128,3 +216,5 @@ delete under OpenTofu while another owner is still active.
 [pin]: platform/argo-cd/chart.json
 [release]: https://github.com/argoproj/argo-helm/releases/tag/argo-cd-10.20.14
 [provenance]: https://github.com/argoproj/argo-helm/tree/argo-cd-10.20.14#verifying-chart-provenance
+[sample-config]: runtime/argo-cd-sample.tf
+[sample-pin]: examples/argo-cd-sample/release.digest

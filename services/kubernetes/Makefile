@@ -5,7 +5,7 @@ ALLOY ?= alloy
 ROOTS := bootstrap infrastructure runtime
 CHECK_ROOTS := $(ROOTS) examples/secret-delivery
 
-.PHONY: help init fmt validate test nfs-chart-validate nfs-prepare secrets-csi-validate secrets-csi-prepare observability-chart-validate
+.PHONY: help init fmt validate test nfs-chart-validate nfs-prepare secrets-csi-validate secrets-csi-prepare observability-chart-validate argo-cd-sample-validate
 
 help:
 	@printf '%s\n' \
@@ -21,7 +21,7 @@ init:
 fmt:
 	@set -e; for root in $(CHECK_ROOTS); do $(TOFU) -chdir=$$root fmt -recursive; done
 
-validate:
+validate: argo-cd-sample-validate
 	@set -e; for root in $(CHECK_ROOTS); do $(MAKE) -C $$root validate; done
 	$(PYTHON) -B ../../scripts/check-service-boundaries.py
 
@@ -44,3 +44,6 @@ secrets-csi-prepare:
 
 observability-chart-validate:
 	$(PYTHON) -B scripts/charts/validate-observability-chart.py --chart "$(OBSERVABILITY_CHART)" --helm "$(HELM)" --alloy "$(ALLOY)"
+
+argo-cd-sample-validate:
+	HELM="$(HELM)" bash scripts/checks/check-argo-cd-sample-chart.sh
