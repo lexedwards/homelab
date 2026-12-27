@@ -8,11 +8,12 @@ owns the Deployment and ClusterIP Service. Applying this root starts no pods.
 
 1. Confirm the [CSI platform][csi], TokenReview role and secrets-ready
    Linux amd64 workers. Use the published authentication mount and API
-   audience. The Kubernetes provider needs the installed CSI resource
+   audience. Supply the OpenBao HTTPS origin without a trailing slash,
+   credentials, path or query. The Kubernetes provider needs the installed CSI resource
    definition to plan. Confirm the [application collector][otlp] is ready.
 2. Complete [PostgreSQL enrollment][db]. Use the certificate hostname for
    the reviewed chart value `databaseHost`. Verify that it resolves to
-   `postgresql_ipv4` from each eligible worker and check the source address
+   the RFC 1918 address in `postgresql_ipv4` from each eligible worker and check the source address
    seen by PostgreSQL.
 3. Copy `terraform.tfvars.example` to ignored `terraform.tfvars`. Use
    published connection metadata and one dedicated KV-v2 data API path.

@@ -20,6 +20,15 @@ variable "openbao" {
   })
   sensitive = true
   nullable  = false
+
+  validation {
+    condition = try(
+      can(regex("^https://[a-z0-9]([a-z0-9.-]*[a-z0-9])?(:[1-9][0-9]{0,4})?$", var.openbao.endpoint)) &&
+      try(tonumber(split(":", var.openbao.endpoint)[2]), 443) <= 65535,
+      false
+    )
+    error_message = "Supply a verified HTTPS OpenBao origin without credentials, path, trailing slash, query or fragment."
+  }
 }
 
 variable "postgresql_ipv4" {
@@ -29,8 +38,12 @@ variable "postgresql_ipv4" {
   nullable    = false
 
   validation {
-    condition     = can(cidrnetmask("${var.postgresql_ipv4}/32"))
-    error_message = "Supply one PostgreSQL IPv4 address without a prefix length."
+    condition = try(
+      cidrhost("${var.postgresql_ipv4}/32", 0) == var.postgresql_ipv4 &&
+      anytrue([for subnet in ["10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"] : cidrcontains(subnet, var.postgresql_ipv4)]),
+      false
+    )
+    error_message = "Supply one canonical private PostgreSQL IPv4 address without a prefix length."
   }
 }
 

@@ -18,17 +18,8 @@ resource "kubernetes_service_account_v1" "runtime" {
   depends_on = [kubernetes_network_policy_v1.default_deny]
 }
 
-module "secret_delivery" {
-  source            = "../../modules/kubernetes-openbao-access"
-  name              = "talos"
-  openbao_endpoint  = var.openbao.endpoint
-  auth_mount        = var.openbao.auth_mount
-  api_audience      = var.openbao.audience
-  namespace         = kubernetes_namespace_v1.talos.metadata[0].name
-  service_account   = kubernetes_service_account_v1.runtime.metadata[0].name
-  token_review_role = "openbao-tokenreview"
-  provider_class    = "talos-files"
-  files = {
+locals {
+  runtime_files = {
     database-password = {
       secret_path = "database/static-creds/talos"
       secret_key  = "password"
@@ -42,6 +33,19 @@ module "secret_delivery" {
       secret_key  = "ca_pem"
     }
   }
+}
+
+module "secret_delivery" {
+  source            = "../../modules/kubernetes-openbao-access"
+  name              = "talos"
+  openbao_endpoint  = var.openbao.endpoint
+  auth_mount        = var.openbao.auth_mount
+  api_audience      = var.openbao.audience
+  namespace         = kubernetes_namespace_v1.talos.metadata[0].name
+  service_account   = kubernetes_service_account_v1.runtime.metadata[0].name
+  token_review_role = "openbao-tokenreview"
+  provider_class    = "talos-files"
+  files             = local.runtime_files
 }
 
 module "value_enrollment" {
