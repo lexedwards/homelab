@@ -58,9 +58,10 @@ Use a GitHub-hosted runner in the selected workflow, triggered by `push` to
 single `linux/amd64` manifest. An OCI index is unsuitable for this sample:
 the reporter verifies the running manifest digest directly.
 
-Publish GitHub artifact attestations from that workflow attempt: SLSA v1 provenance
-and an SPDX SBOM. Use the exact `ghcr.io/OWNER/IMAGE` subject name and the
-pushed `sha256:` digest for both. Build, push and attestations must all succeed
+Publish GitHub artifact attestations from that workflow attempt: SLSA v1
+provenance and an SPDX 2.3 SBOM (`https://spdx.dev/Document/v2.3`). Use the
+exact `ghcr.io/OWNER/IMAGE` subject name and the pushed `sha256:` digest for
+both. Build, push and attestations must all succeed
 for the workflow run to succeed. Do not assign publisher credentials to
 untrusted jobs or treat `continue-on-error` as a release gate.
 

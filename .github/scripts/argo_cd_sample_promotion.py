@@ -15,7 +15,7 @@ PIN = "digests/argo-cd-sample.digest"
 REPOSITORY = r"[a-zA-Z0-9-]+/[a-zA-Z0-9_.-]+"
 SHA = r"[0-9a-f]{40}"
 DIGEST = r"sha256:[0-9a-f]{64}"
-PREDICATES = ("https://slsa.dev/provenance/v1", "https://spdx.dev/Document")
+PREDICATES = ("https://slsa.dev/provenance/v1", "https://spdx.dev/Document/v2.3")
 IMAGE_MANIFESTS = (
     "application/vnd.oci.image.manifest.v1+json",
     "application/vnd.docker.distribution.manifest.v2+json",
@@ -210,7 +210,7 @@ def verify_attestations(github, producer, build, digest):
         attestations = github.attestations(producer, build, f"{producer.image}@{digest}", predicate)
         for attestation in attestations:
             result = attestation["verificationResult"]
-            certificate = result["signature"]["certificate"]["extensions"]
+            certificate = result["signature"]["certificate"]
             if certificate.get("runInvocationURI") != build.uri(producer):
                 continue
             statement = result["statement"]

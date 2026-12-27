@@ -27,7 +27,7 @@ OLD_DIGEST = "sha256:" + "1" * 64
 DIGEST = "sha256:" + "2" * 64
 RUN_URI = "https://github.com/example/sample/actions/runs/123/attempts/2"
 PROVENANCE = "https://slsa.dev/provenance/v1"
-SBOM = "https://spdx.dev/Document"
+SBOM = "https://spdx.dev/Document/v2.3"
 
 
 class GitHubFixture:
@@ -77,7 +77,7 @@ class GitHubFixture:
                 return subprocess.CompletedProcess(args, 1, "", "::error::untrusted remote text")
             return self.response(args, [{
                 "verificationResult": {
-                    "signature": {"certificate": {"extensions": {"runInvocationURI": self.invocation}}},
+                    "signature": {"certificate": {"runInvocationURI": self.invocation}},
                     "statement": {
                         "predicateType": predicate,
                         "subject": [{"name": self.subject, "digest": {"sha256": self.attested_digest}}],
