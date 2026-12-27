@@ -121,8 +121,9 @@ in progress. The Application has no cascading deletion finalizer; the
 controller does not have delete permission in the sample namespace.
 
 Confirm the namespace contains only the disposable sample and no data or
-unrelated workloads. Deleting the namespace deletes its contents. Remove the
-namespace destruction guard in a reviewed change and set
+unrelated workloads. Delete the sample Deployment and verify its Pods have
+terminated while the deny-all policy is still in place. Remove the namespace
+destruction guard in a reviewed change and set
 `argo_cd_sample_enabled = false`. Inspect the saved plan and apply it only if
 it removes the sample objects and leaves the base install unchanged. Verify
 removal before deleting the dedicated repository Secret and revoking its
