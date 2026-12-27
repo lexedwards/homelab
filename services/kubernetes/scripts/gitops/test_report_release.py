@@ -444,6 +444,63 @@ class ReporterTest(unittest.TestCase):
         self.assertEqual(("neutral", NEXT, None), tuple(self.evidence()[field] for field in
                          ("conclusion", "observed_at", "previous_failure_at")))
 
+    def test_missing_or_same_second_contradictory_observation_clears_success(self):
+        for same_second in (False, True):
+            with self.subTest(same_second=same_second):
+                self.setUp()
+                self.assertEqual("success", self.run_report())
+                if same_second:
+                    self.degrade_candidate()
+                else:
+                    self.pods.clear()
+                    self.now = NEXT
+                self.assertEqual("inconclusive", self.run_report())
+                self.assertEqual("neutral", self.github.runs[0]["conclusion"])
+                self.kube.objects = cluster()
+                self.now = LATER
+                self.assertEqual("success", self.run_report())
+
+    def test_application_replacement_clears_failure_during_either_read_window(self):
+        for change_during_lookup in (False, True):
+            with self.subTest(change_during_lookup=change_during_lookup):
+                self.setUp()
+                self.actionable_failure()
+                self.kube.objects = cluster()
+                application = self.kube.objects[APP_PATH]
+                self.now = LATER
+                app_reads = 0
+                new_uid = "aaaa0000-0000-0000-0000-000000000009"
+
+                def replacing_kube(method, path):
+                    nonlocal app_reads
+                    if path == APP_PATH:
+                        app_reads += 1
+                        if app_reads == 2 and not change_during_lookup:
+                            application["metadata"]["uid"] = new_uid
+                    return self.kube(method, path)
+
+                def replacing_github(method, path, token, body=None, expected=200):
+                    if change_during_lookup and "/commits/" in path:
+                        application["metadata"]["uid"] = new_uid
+                    return self.github(method, path, token, body, expected)
+
+                clock = datetime.fromisoformat(self.now.replace("Z", "+00:00")).timestamp()
+                with patch.object(reporter.time, "time", return_value=clock):
+                    self.assertEqual("inconclusive", reporter.run(self.config, replacing_kube, replacing_github,
+                                                                 lambda _: "secret-app-jwt"))
+                self.assertEqual(("neutral", new_uid, None), tuple(self.evidence()[field] for field in
+                                 ("conclusion", "application_uid", "previous_failure_at")))
+
+    def test_clock_regression_clears_contradicted_failure_without_renewing_evidence(self):
+        self.actionable_failure()
+        self.now = FIRST
+        self.assertEqual("inconclusive", self.run_report())
+        self.assertEqual(NEXT, self.evidence()["observed_at"])
+        self.kube.objects = cluster()
+        self.assertEqual("inconclusive", self.run_report())
+        self.assertEqual(("neutral", NEXT, None), tuple(self.evidence()[field] for field in
+                         ("conclusion", "observed_at", "previous_failure_at")))
+
     def add_old_replicaset(self, replicas):
         old = copy.deepcopy(self.sets[0])
         old["metadata"].update(name=f"{NAME}-old", uid="aaaa0000-0000-0000-0000-000000000005")

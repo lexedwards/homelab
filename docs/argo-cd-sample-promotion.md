@@ -4,7 +4,8 @@ Homelab verifies one producer build before it changes
 `refs/heads/release-pins:digests/argo-cd-sample.digest`. The file contains one
 lowercase `sha256:` digest and a newline. The reviewed OCI chart selects the
 image repository; the release ref supplies only its digest. The workflow has
-no cluster credentials and does not report deployment health or roll back.
+no cluster credentials. When recovery is enabled, it reads the separate
+reporter's health checks and can restore a verified Git pin.
 
 ## Before activation
 

@@ -361,11 +361,12 @@ def observe(config, kube):
             return None
         except (EvidenceError, AttributeError, KeyError, TypeError, ValueError):
             return None
-        if latest_release != release:
+        if latest_release.release_sha != release.release_sha:
             return None
-        if (latest["metadata"]["resourceVersion"] != app["metadata"]["resourceVersion"]
+        if (latest_release.application_uid != release.application_uid
+                or latest["metadata"]["resourceVersion"] != app["metadata"]["resourceVersion"]
                 or not unchanged(kube, DEPLOYMENT_PATH, deployment["metadata"])):
-            return release
+            return latest_release
         observation = Observation(release.release_sha, config.chart_digest, image.split("@", 1)[1], finished,
                                   release.application_uid, *workload)
         return ReleaseSnapshot(release.release_sha, release.application_uid, observation)
@@ -515,29 +516,28 @@ def publish(config, kube, github, token, release):
         raise DependencyError
     old = existing[0] if existing else {}
     latest = observe(config, kube)
-    if latest is None or (latest.release_sha, latest.application_uid) != (release.release_sha, release.application_uid):
+    if latest is None or latest.release_sha != release.release_sha:
         return "inconclusive"
-    observation = latest.observation if latest.observation == release.observation else None
-    if observation is None and old.get("conclusion") != "failure":
-        return "inconclusive"
+    observation = latest.observation if latest == release else None
 
     semantic = evidence_for(config, latest, observation)
     prior = prior_evidence(old, release.release_sha)
     before = utc_second(prior.get("observed_at"))
     now = datetime.fromtimestamp(int(time.time()), timezone.utc)
     same = matching_evidence(prior, semantic)
-    if before is not None and now < before:
-        return "inconclusive"
     if observation is not None:
-        if now == before and same:
-            return observation.conclusion
+        if before is not None and now <= before and same:
+            return observation.conclusion if now == before else "inconclusive"
         operation_finished = datetime.fromisoformat(observation.operation_finished[:-1]).replace(tzinfo=timezone.utc)
-        if now == before or now < operation_finished:
-            if old.get("conclusion") != "failure":
-                return "inconclusive"
+        if (before is not None and now <= before) or now < operation_finished:
             observation = None
             semantic = evidence_for(config, latest, observation)
             same = False
+    if observation is None:
+        if old.get("conclusion") not in ("success", "failure"):
+            return "inconclusive"
+        if before is not None:
+            now = max(now, before)
 
     previous_failure = prior["observed_at"] if same and semantic["conclusion"] == "failure" else None
     evidence = dict(semantic, observed_at=now.isoformat(timespec="seconds").replace("+00:00", "Z"),

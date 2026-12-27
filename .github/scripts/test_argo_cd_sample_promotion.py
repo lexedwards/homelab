@@ -670,6 +670,21 @@ class RecoveryTests(unittest.TestCase):
             self.apply(plan)
         self.assertEqual(self.github.write_attempts, 0)
 
+    def test_neutral_correction_check_blocks_promotion_until_fresh_success(self):
+        self.apply(self.verify())
+        healthy = rollout_check(CORRECTION_SHA, OLD_DIGEST, 25, "success")
+        self.github.checks[CORRECTION_SHA] = [healthy]
+        plan = self.verify()
+        self.github.checks[CORRECTION_SHA] = [dict(healthy, conclusion="neutral")]
+        with self.assertRaisesRegex(promotion.Rejected, "not confirmed healthy"):
+            self.verify()
+        with self.assertRaisesRegex(promotion.Rejected, "not confirmed healthy"):
+            self.apply(plan)
+        self.assertEqual(self.github.write_attempts, 1)
+        self.github.checks[CORRECTION_SHA] = [healthy]
+        self.github.next_release = "8" * 40
+        self.assertEqual(self.apply(self.verify()), self.github.next_release)
+
     def test_cli_hands_off_the_recovery_plan_and_annotates_the_written_correction(self):
         with tempfile.TemporaryDirectory() as temp:
             path = Path(temp) / "plan"
