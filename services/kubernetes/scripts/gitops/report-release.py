@@ -6,14 +6,17 @@ system HTTPS trust store, the projected Kubernetes token/CA, and a mounted
 GitHub App key. The release writer must admit only linux/amd64 image manifests,
 not indexes. Run a single reporter at a time per repository and App.
 
-Exit 0: a conclusive check was published/unchanged, or no check was warranted.
+Exit 0: a check was published/unchanged, or no check was warranted.
 Exit 1: configuration, authorization, transport or publication failed.
 Only fixed outcome text goes to stderr; stdout stays empty.
+
+Check output.text holds schema-1 rollout evidence. Consumers must require a
+fresh, conclusive observation: no exact release identity means no update.
 """
 
 import base64
-from dataclasses import dataclass
-from datetime import datetime
+from dataclasses import asdict, dataclass, fields as dataclass_fields
+from datetime import datetime, timezone
 import http.client
 import json
 import os
@@ -45,7 +48,8 @@ SHA = r"[0-9a-f]{40}"
 UID = r"[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}"
 SEGMENT = r"[a-z0-9]+(?:[._-][a-z0-9]+)*"
 REGISTRY_PATH = rf"{SEGMENT}(?:/{SEGMENT})+"
-TIME = r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]{1,9})?Z"
+SECOND = r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}"
+TIME = rf"{SECOND}(?:\.[0-9]{{1,9}})?Z"
 
 
 class EvidenceError(Exception):
@@ -121,7 +125,7 @@ class Observation:
     pod_uid: str
     conclusion: str
 
-    def check(self):
+    def human_output(self):
         success = self.conclusion == "success"
         title = "Sample rollout is healthy" if success else "Sample rollout exceeded its progress deadline"
         reason = "Running manifest verified" if success else "ProgressDeadlineExceeded; intended manifest only"
@@ -135,8 +139,14 @@ class Observation:
             f"- Deployment: `{self.deployment_uid}` generation `{self.generation}`\n"
             f"- ReplicaSet: `{self.replicaset_uid}`; Pod: `{self.pod_uid}`"
         )
-        return {"name": CHECK, "external_id": f"{NAME}:{self.release_sha}", "status": "completed",
-                "conclusion": self.conclusion, "output": {"title": title, "summary": summary}}
+        return {"title": title, "summary": summary}
+
+
+@dataclass(frozen=True)
+class ReleaseSnapshot:
+    release_sha: str
+    application_uid: str
+    observation: Observation | None = None
 
 
 def identity(obj, api_version, kind, namespace, name=None, *, typed_item=False):
@@ -151,19 +161,26 @@ def identity(obj, api_version, kind, namespace, name=None, *, typed_item=False):
     return meta
 
 
-def application_target(config, app):
+def application_release(config, app):
     meta = identity(app, "argoproj.io/v1alpha1", "Application", "argocd", NAME)
     spec, status = app["spec"], app["status"]
     require(spec["project"] == NAME and spec["destination"] == DESTINATION and spec["sources"] == config.sources
-            and not any(spec.get(field) for field in ("source", "sourceHydrator", "ignoreDifferences"))
-            and not app.get("operation") and not status.get("conditions"))
+            and not any(spec.get(field) for field in ("source", "sourceHydrator", "ignoreDifferences")))
 
     sync = status["sync"]
     revisions = sync["revisions"]
-    require(sync["status"] == "Synced" and sync["comparedTo"]["sources"] == config.sources
+    require(sync["comparedTo"]["sources"] == config.sources
             and sync["comparedTo"]["destination"] == DESTINATION and not sync["comparedTo"].get("ignoreDifferences")
             and isinstance(revisions, list) and len(revisions) == 2 and revisions[0] == config.chart_digest
             and matches(SHA, revisions[1]))
+    return ReleaseSnapshot(revisions[1], meta["uid"])
+
+
+def application_target(config, app):
+    status = app["status"]
+    sync = status["sync"]
+    revisions = sync["revisions"]
+    require(sync["status"] == "Synced" and not app.get("operation") and not status.get("conditions"))
     health = status["health"]["status"]
     state = status["operationState"]
     phase = state["phase"]
@@ -194,7 +211,7 @@ def application_target(config, app):
     [image] = resource["images"]
     image_pattern = rf"{re.escape(config.image_repository)}@{DIGEST}"
     require(matches(image_pattern, image))
-    return meta, revisions[1], image, finished, health
+    return image, finished, health
 
 
 def controller(meta, api_version, kind):
@@ -314,24 +331,40 @@ def rollout(deployment, replicasets, pods, image, health):
     return deploy["uid"], current_generation, target[0], target_pod_uid, "failure" if failure else "success"
 
 
-def observe(config, kube):
+def unchanged(kube, path, previous):
     try:
-        app_meta, sha, image, finished, health = application_target(config, kube("GET", APP_PATH))
+        current = kube("GET", path).get("metadata")
+    except ResponseError as error:
+        if error.status == 404:
+            return False
+        raise
+    return isinstance(current, dict) and all(current.get(key) == previous[key] for key in ("uid", "resourceVersion"))
+
+
+def observe(config, kube):
+    release = None
+    try:
+        app = kube("GET", APP_PATH)
+        release = application_release(config, app)
+        image, finished, health = application_target(config, app)
         deployment = kube("GET", DEPLOYMENT_PATH)
         replicasets = items(kube("GET", RS_PATH + SELECTOR), "apps/v1", "ReplicaSetList")
         pods = items(kube("GET", POD_PATH + SELECTOR), "v1", "PodList")
         workload = rollout(deployment, replicasets, pods, image, health)
         # Bracket the separate workload reads with checks for concurrent changes.
-        for path, previous in ((DEPLOYMENT_PATH, deployment["metadata"]), (APP_PATH, app_meta)):
-            current = kube("GET", path)["metadata"]
-            require(all(current.get(key) == previous[key] for key in ("uid", "resourceVersion")))
-        return Observation(sha, config.chart_digest, image.split("@", 1)[1], finished, app_meta["uid"], *workload)
+        if not unchanged(kube, APP_PATH, app["metadata"]):
+            return None
+        if not unchanged(kube, DEPLOYMENT_PATH, deployment["metadata"]):
+            return release
+        observation = Observation(release.release_sha, config.chart_digest, image.split("@", 1)[1], finished,
+                                  release.application_uid, *workload)
+        return ReleaseSnapshot(release.release_sha, release.application_uid, observation)
     except ResponseError as error:
         if error.status != 404:
             raise
     except (EvidenceError, AttributeError, KeyError, TypeError, ValueError):
         pass
-    return None
+    return release
 
 
 def https_json(host, context, method, path, token, body=None, expected=200):
@@ -393,20 +426,25 @@ def app_jwt(config):
     return (message + b"." + encode(signature)).decode("ascii")
 
 
-def check_runs(config, github, token, observation):
-    path = f"/repos/{config.github_repository}/commits/{observation.release_sha}/check-runs"
+def check_runs(config, github, token, release_sha):
+    path = f"/repos/{config.github_repository}/commits/{release_sha}/check-runs"
     for page in range(1, 11):
         params = urlencode({"check_name": CHECK, "app_id": config.app_id, "filter": "all", "per_page": 100, "page": page})
         runs = github("GET", f"{path}?{params}", token)["check_runs"]
         if not isinstance(runs, list) or len(runs) > 100:
             raise DependencyError
         for run in runs:
-            if run["name"] == CHECK and (run.get("app") or {}).get("id") == config.app_id:
-                if (run.get("head_sha") != observation.release_sha
-                        or run.get("external_id") != f"{NAME}:{observation.release_sha}"
-                        or type(run.get("id")) is not int or run["id"] <= 0):
-                    raise DependencyError
-                yield run
+            if run["name"] != CHECK or run.get("app") is None:
+                continue
+            app_id = run["app"]["id"]
+            if type(app_id) is not int or app_id <= 0:
+                raise DependencyError
+            if app_id != config.app_id:
+                continue
+            if (run.get("head_sha") != release_sha or run.get("external_id") != f"{NAME}:{release_sha}"
+                    or type(run.get("id")) is not int or run["id"] <= 0):
+                raise DependencyError
+            yield run
         if len(runs) < 100:
             return
     raise DependencyError
@@ -418,37 +456,107 @@ def same_check(run, fields):
         output.get(key) == value for key, value in fields["output"].items())
 
 
-def publish(config, kube, github, token, observation):
-    existing = list(check_runs(config, github, token, observation))
+def evidence_for(config, release, observation):
+    if observation is not None:
+        reason = "ProgressDeadlineExceeded" if observation.conclusion == "failure" else "RunningManifestVerified"
+        values = asdict(observation)
+    else:
+        reason = "Inconclusive"
+        values = dict.fromkeys(field.name for field in dataclass_fields(Observation))
+        values.update(release_sha=release.release_sha, chart_digest=config.chart_digest,
+                      application_uid=release.application_uid, conclusion="neutral")
+    return dict(values, schema=1, application=NAME, image_repository=config.image_repository, reason=reason)
+
+
+def utc_second(value):
+    if matches(rf"{SECOND}Z", value):
+        try:
+            return datetime.fromisoformat(value[:-1]).replace(tzinfo=timezone.utc)
+        except ValueError:
+            pass
+    return None
+
+
+def prior_evidence(run, release_sha):
+    try:
+        value = json.loads(run["output"]["text"])
+    except (KeyError, TypeError, ValueError):
+        return {}
+    if (isinstance(value, dict) and count(value.get("schema"), 1) and value.get("release_sha") == release_sha
+            and run.get("status") == "completed" and value.get("conclusion") == run.get("conclusion")
+            and value.get("conclusion") in ("success", "failure", "neutral") and utc_second(value.get("observed_at"))):
+        return value
+    return {}
+
+
+def matching_evidence(prior, semantic):
+    observed = utc_second(prior.get("observed_at"))
+    previous = prior.get("previous_failure_at")
+    prior_failure = utc_second(previous)
+    return (observed is not None and "previous_failure_at" in prior
+            and (previous is None or (prior_failure is not None and prior_failure < observed
+                                      and semantic["conclusion"] == "failure"))
+            and all(type(prior.get(key)) is type(value) and prior.get(key) == value for key, value in semantic.items()))
+
+
+def publish(config, kube, github, token, release):
+    existing = list(check_runs(config, github, token, release.release_sha))
     if len(existing) > 1:
         raise DependencyError
-    fields = observation.check()
-    if existing and same_check(existing[0], fields):
-        return observation.conclusion
-    if observe(config, kube) != observation:
+    old = existing[0] if existing else {}
+    latest = observe(config, kube)
+    if latest is None or (latest.release_sha, latest.application_uid) != (release.release_sha, release.application_uid):
+        return "inconclusive"
+    observation = latest.observation if latest.observation == release.observation else None
+    if observation is None and old.get("conclusion") != "failure":
         return "inconclusive"
 
+    semantic = evidence_for(config, latest, observation)
+    prior = prior_evidence(old, release.release_sha)
+    before = utc_second(prior.get("observed_at"))
+    now = datetime.fromtimestamp(int(time.time()), timezone.utc)
+    same = matching_evidence(prior, semantic)
+    if before is not None and now < before:
+        return "inconclusive"
+    if observation is not None:
+        if now == before:
+            return observation.conclusion if same else "inconclusive"
+        operation_finished = datetime.fromisoformat(observation.operation_finished[:-1]).replace(tzinfo=timezone.utc)
+        if now < operation_finished:
+            return "inconclusive"
+
+    previous_failure = prior["observed_at"] if same and semantic["conclusion"] == "failure" else None
+    evidence = dict(semantic, observed_at=now.isoformat(timespec="seconds").replace("+00:00", "Z"),
+                    previous_failure_at=previous_failure)
+    output = observation.human_output() if observation is not None else {
+        "title": "Sample rollout could not be confirmed",
+        "summary": "Current rollout evidence is inconclusive for this release.",
+    }
+    fields = {"name": CHECK, "external_id": f"{NAME}:{release.release_sha}", "status": "completed",
+              "conclusion": semantic["conclusion"],
+              "output": dict(output, text=json.dumps(evidence, sort_keys=True, separators=(",", ":")))}
     path = f"/repos/{config.github_repository}/check-runs"
     if existing:
-        result = github("PATCH", f"{path}/{existing[0]['id']}", token, fields)
+        result = github("PATCH", f"{path}/{old['id']}", token, fields)
     else:
-        result = github("POST", path, token, dict(fields, head_sha=observation.release_sha), expected=201)
-    if (result.get("head_sha") != observation.release_sha or result["app"]["id"] != config.app_id
+        result = github("POST", path, token, dict(fields, head_sha=release.release_sha), expected=201)
+    if (result.get("head_sha") != release.release_sha or not count(result["app"]["id"], config.app_id)
+            or (existing and not count(result.get("id"), old["id"]))
             or not same_check(result, fields)):
         raise DependencyError
-    return observation.conclusion
+    return observation.conclusion if observation is not None else "inconclusive"
 
 
 def run(config, kube, github, sign):
-    observation = observe(config, kube)
-    if observation is None:
+    release = observe(config, kube)
+    if release is None:
         return "inconclusive"
 
     repo = config.github_repository.split("/")[1]
     token = github("POST", f"/app/installations/{config.installation_id}/access_tokens", sign(config),
                    {"repositories": [repo], "permissions": {"checks": "write"}}, expected=201)["token"]
     try:
-        return publish(config, kube, github, token, observation)
+        return publish(config, kube, github, token, release)
     finally:
         github("DELETE", "/installation/token", token, expected=204)
 
