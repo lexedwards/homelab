@@ -40,14 +40,18 @@ jobs:
     permissions:
       actions: read
       attestations: read
+      checks: read
       contents: read
     env:
       PROMOTION_ENABLED: ${{ vars.ARGO_CD_SAMPLE_PROMOTION_ENABLED }}
+      RECOVERY_ENABLED: ${{ vars.ARGO_CD_SAMPLE_RECOVERY_ENABLED }}
       PROMOTION_REPOSITORY: lexedwards/homelab
       # Set these literals in a reviewed change before activation.
       PRODUCER_REPO: ''
       PRODUCER_WORKFLOW: ''
       PRODUCER_IMAGE: ''
+      REPORTER_APP_ID: ''
+      REPORTER_CHART_DIGEST: ''
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

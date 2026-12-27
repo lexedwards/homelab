@@ -4,7 +4,8 @@ Homelab verifies one producer build before it changes
 `refs/heads/release-pins:digests/argo-cd-sample.digest`. The file contains one
 lowercase `sha256:` digest and a newline. The reviewed OCI chart selects the
 image repository; the release ref supplies only its digest. The workflow has
-no cluster credentials and does not report deployment health or roll back.
+no cluster credentials. When recovery is enabled, it reads the separate
+reporter's health checks and can restore a verified Git pin.
 
 ## Before activation
 
@@ -97,6 +98,53 @@ release head before rerunning.
 
 To stop new promotions, unset the activation variable. Cancel any runs
 already in progress. This does not change the current release pin.
+
+## Recover a failed release
+
+Enable automatic recovery only after the private reporter has been qualified.
+Set the reviewed `REPORTER_APP_ID` and `REPORTER_CHART_DIGEST` literals in the
+workflow, then set `ARGO_CD_SAMPLE_RECOVERY_ENABLED` to `true`. The verifier
+reads GitHub Checks; it has no access to the Kubernetes API or the reporter's
+key.
+
+Recovery needs two matching failure observations from the allowed reporter for
+the current protected release commit. The latest observation must be at most
+three minutes old and follow the earlier one by no more than three minutes.
+The report must identify the deployed chart, image and rollout. The writer
+rechecks that evidence immediately before its conditional write. Missing,
+stale or contradictory evidence does not authorize recovery. If the failed
+release has no verified healthy predecessor, the workflow stops and reports
+that condition.
+
+A correction is one signed commit restoring the prior verified pin. It uses
+the failed release commit as the expected branch head, so a concurrent release
+prevents the write. The signed history records the failed source and the
+restored release. A later candidate must advance beyond the rejected source.
+The workflow does not recursively correct a failed recovery.
+
+### Investigate or recover manually
+
+1. Pause the workflow and cancel in-flight writer runs. Read the authenticated
+   release head and compare it with the App-owned Check Run and Argo CD's
+   desired and operation revisions. Confirm the rollout state from the
+   Kubernetes runtime if the report is missing or expired.
+2. Identify a signed release commit with matching healthy evidence. Confirm
+   its reviewed chart is still compatible with the intended restore. If
+   nothing qualifies, leave the pin unchanged and prepare a reviewed repair.
+3. Under rollback approval, use the authorized release writer on the protected
+   ref to write only the selected digest, conditionally on the head just
+   inspected. Record the restored and rejected releases in the signed
+   correction. A changed head invalidates the procedure; inspect it again
+   before proceeding.
+4. Confirm Argo CD reconciles the **new correction commit** and its running
+   image matches the restored pin. A successful Git write alone does not
+   prove recovery. Keep automation paused if the correction fails or cannot
+   be verified. Resume after the restored release and the next candidate's
+   source ancestry are confirmed.
+
+Use the same Git path for recovery even if Argo CD offers a manual sync. A
+cluster-side rollback does not change the release pin and can be undone by
+auto-sync.
 
 ## Local checks
 

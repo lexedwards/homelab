@@ -1,7 +1,9 @@
 import copy
 from contextlib import redirect_stderr, redirect_stdout
+from datetime import datetime
 import importlib.util
 import io
+import json
 from pathlib import Path
 import unittest
 from unittest.mock import patch
@@ -22,6 +24,9 @@ RELEASE_REF = "refs/heads/release-pins"
 REPO = "example/homelab"
 CHECK = "argocd-sample-rollout"
 EXTERNAL_ID = f"argo-cd-sample:{RELEASE_SHA}"
+FIRST = "2026-12-27T10:04:00Z"
+NEXT = "2026-12-27T10:06:00Z"
+LATER = "2026-12-27T10:08:00Z"
 APP_PATH = "/apis/argoproj.io/v1alpha1/namespaces/argocd/applications/argo-cd-sample"
 DEPLOYMENT_PATH = "/apis/apps/v1/namespaces/argo-cd-sample/deployments/argo-cd-sample"
 RS_PATH = "/apis/apps/v1/namespaces/argo-cd-sample/replicasets?labelSelector=app.kubernetes.io%2Fname%3Dargo-cd-sample"
@@ -182,9 +187,19 @@ class ReporterTest(unittest.TestCase):
         self.deployment = self.kube.objects[DEPLOYMENT_PATH]
         self.sets = self.kube.objects[RS_PATH]["items"]
         self.pods = self.kube.objects[POD_PATH]["items"]
+        self.now = FIRST
 
-    def run_report(self):
-        return reporter.run(self.config, self.kube, self.github, lambda _: "secret-app-jwt")
+    def run_report(self, github=None):
+        clock = datetime.fromisoformat(self.now.replace("Z", "+00:00")).timestamp()
+        with patch.object(reporter.time, "time", return_value=clock):
+            return reporter.run(self.config, self.kube, github or self.github, lambda _: "secret-app-jwt")
+
+    def evidence(self):
+        [run] = self.github.runs
+        return json.loads(run["output"]["text"])
+
+    def assert_no_check_write(self):
+        self.assertFalse(any(path.startswith(RUNS_PATH) for _, path, _ in self.github.requests))
 
     def test_healthy_rollout_publishes_the_exact_commit_using_only_scoped_checks(self):
         self.assertEqual("success", self.run_report())
@@ -210,7 +225,7 @@ class ReporterTest(unittest.TestCase):
         del self.sets[0]["kind"]
         self.pods[0]["kind"] = "Service"
         self.assertEqual("inconclusive", self.run_report())
-        self.assertEqual([], self.github.requests)
+        self.assert_no_check_write()
 
     def test_kubernetes_tls_uses_the_policy_allowed_fqdn(self):
         with patch.object(reporter.ssl, "SSLContext") as tls, patch.object(reporter, "https_json") as request, \
@@ -257,7 +272,7 @@ class ReporterTest(unittest.TestCase):
                 elif changed == "old revision":
                     sync["revisions"][1] = "d" * 40
                 self.assertEqual("inconclusive", self.run_report())
-                self.assertEqual([], self.github.requests)
+                self.assert_no_check_write()
 
     def degrade_candidate(self):
         self.app["status"]["health"]["status"] = "Degraded"
@@ -279,6 +294,212 @@ class ReporterTest(unittest.TestCase):
         self.assertEqual("failure", self.github.runs[0]["conclusion"])
         self.assertIn("ProgressDeadlineExceeded", repr(self.github.runs[0]["output"]))
         self.assertNotIn("private kube diagnostic", repr(self.github.runs[0]))
+
+    def test_success_has_flat_versioned_evidence(self):
+        self.assertEqual("success", self.run_report())
+        self.assertEqual({
+            "schema": 1, "application": NAME, "image_repository": IMAGE_REPO,
+            "release_sha": RELEASE_SHA, "chart_digest": CHART_DIGEST, "image_digest": IMAGE_DIGEST,
+            "operation_finished": "2026-12-27T10:02:00Z", "application_uid": UIDS[0],
+            "deployment_uid": UIDS[1], "generation": 7, "replicaset_uid": UIDS[2], "pod_uid": UIDS[3],
+            "conclusion": "success", "reason": "RunningManifestVerified", "observed_at": FIRST,
+            "previous_failure_at": None,
+        }, self.evidence())
+
+    def test_success_heartbeat_preserves_the_single_check_and_has_no_failure_timestamp(self):
+        self.assertEqual("success", self.run_report())
+        first = self.evidence()
+        self.now = NEXT
+        self.assertEqual("success", self.run_report())
+        self.assertEqual(dict(first, observed_at=NEXT), self.evidence())
+
+    def test_matching_failure_heartbeats_once_per_fresh_second(self):
+        self.degrade_candidate()
+        self.assertEqual("failure", self.run_report())
+        first = self.evidence()
+        self.assertEqual(("ProgressDeadlineExceeded", FIRST, None),
+                         (first["reason"], first["observed_at"], first["previous_failure_at"]))
+        self.assertEqual("failure", self.run_report())
+        self.assertEqual(first, self.evidence())
+        self.assertFalse(any(method == "PATCH" for method, _, _ in self.github.requests))
+
+        self.now = NEXT
+        self.assertEqual("failure", self.run_report())
+        self.assertEqual(dict(first, observed_at=NEXT, previous_failure_at=FIRST), self.evidence())
+        self.now = LATER
+        self.assertEqual("failure", self.run_report())
+        self.assertEqual(dict(first, observed_at=LATER, previous_failure_at=NEXT), self.evidence())
+
+        self.now = NEXT
+        self.assertEqual("inconclusive", self.run_report())
+        self.assertEqual(LATER, self.evidence()["observed_at"])
+
+    def test_different_failure_pod_starts_new_continuity(self):
+        self.degrade_candidate()
+        self.assertEqual("failure", self.run_report())
+        self.pods[0]["metadata"]["uid"] = "aaaa0000-0000-0000-0000-000000000009"
+        self.now = NEXT
+        self.assertEqual("failure", self.run_report())
+        self.assertEqual(self.pods[0]["metadata"]["uid"], self.evidence()["pod_uid"])
+        self.assertIsNone(self.evidence()["previous_failure_at"])
+
+    def test_legacy_failure_is_replaced_but_never_used_for_continuity(self):
+        self.degrade_candidate()
+        self.assertEqual("failure", self.run_report())
+        self.github.runs[0]["output"].pop("text")
+        self.now = NEXT
+        self.assertEqual("failure", self.run_report())
+        self.assertEqual(NEXT, self.evidence()["observed_at"])
+        self.assertIsNone(self.evidence()["previous_failure_at"])
+
+    def test_missing_candidate_supersedes_same_release_failure_and_resets_continuity(self):
+        self.degrade_candidate()
+        self.assertEqual("failure", self.run_report())
+        pod = self.pods.pop()
+        self.now = NEXT
+        self.assertEqual("inconclusive", self.run_report())
+        self.assertEqual("neutral", self.github.runs[0]["conclusion"])
+        neutral = self.evidence()
+        self.assertEqual((RELEASE_SHA, NEXT, "Inconclusive", None),
+                         (neutral["release_sha"], neutral["observed_at"], neutral["reason"], neutral["pod_uid"]))
+        self.assertTrue(all(neutral[key] is None for key in
+                            ("image_digest", "operation_finished", "deployment_uid", "generation", "replicaset_uid")))
+        self.assertIsNone(neutral["previous_failure_at"])
+        self.pods.append(pod)
+        self.now = LATER
+        self.assertEqual("failure", self.run_report())
+        self.assertIsNone(self.evidence()["previous_failure_at"])
+
+    def test_unknown_release_leaves_old_failure_unrefreshed(self):
+        self.degrade_candidate()
+        self.assertEqual("failure", self.run_report())
+        prior = self.evidence()
+        self.github.requests.clear()
+        self.app["status"]["sync"].pop("revisions")
+        self.now = NEXT
+        self.assertEqual("inconclusive", self.run_report())
+        self.assertEqual([], self.github.requests)
+        self.assertEqual(prior, self.evidence())
+
+    def test_same_second_missing_evidence_can_clear_but_not_refresh_failure(self):
+        self.degrade_candidate()
+        self.assertEqual("failure", self.run_report())
+        self.pods.clear()
+        self.assertEqual("inconclusive", self.run_report())
+        self.assertEqual(("neutral", FIRST, None), tuple(self.evidence()[field] for field in
+                         ("conclusion", "observed_at", "previous_failure_at")))
+
+    def actionable_failure(self):
+        self.degrade_candidate()
+        self.assertEqual("failure", self.run_report())
+        self.now = NEXT
+        self.assertEqual("failure", self.run_report())
+        self.assertEqual(FIRST, self.evidence()["previous_failure_at"])
+
+    def test_same_second_contradictory_evidence_invalidates_failure(self):
+        for recovered in (True, False):
+            with self.subTest(recovered=recovered):
+                self.setUp()
+                self.actionable_failure()
+                if recovered:
+                    self.kube.objects = cluster()
+                else:
+                    self.pods[0]["metadata"]["uid"] = "aaaa0000-0000-0000-0000-000000000009"
+                self.assertEqual("inconclusive", self.run_report())
+                self.assertEqual(("neutral", NEXT, None), tuple(self.evidence()[field] for field in
+                                 ("conclusion", "observed_at", "previous_failure_at")))
+
+    def test_refreshed_application_retains_known_release_for_invalidation(self):
+        self.actionable_failure()
+        self.kube.objects = cluster()
+        self.now = LATER
+        application_reads = 0
+
+        def refreshing_kube(method, path):
+            nonlocal application_reads
+            value = self.kube(method, path)
+            if path == APP_PATH:
+                application_reads += 1
+                value["metadata"]["resourceVersion"] = str(application_reads)
+            return value
+
+        clock = datetime.fromisoformat(self.now.replace("Z", "+00:00")).timestamp()
+        with patch.object(reporter.time, "time", return_value=clock):
+            self.assertEqual("inconclusive", reporter.run(self.config, refreshing_kube, self.github,
+                                                         lambda _: "secret-app-jwt"))
+        self.assertEqual(("neutral", LATER, None), tuple(self.evidence()[field] for field in
+                         ("conclusion", "observed_at", "previous_failure_at")))
+
+    def test_failure_heartbeat_requires_reobserving_after_check_lookup(self):
+        self.degrade_candidate()
+        self.assertEqual("failure", self.run_report())
+
+        def remove_candidate_during_lookup(method, path, token, body=None, expected=200):
+            if "/commits/" in path:
+                self.pods.clear()
+            return self.github(method, path, token, body, expected)
+
+        self.now = NEXT
+        self.assertEqual("inconclusive", self.run_report(remove_candidate_during_lookup))
+        self.assertEqual(("neutral", NEXT, None), tuple(self.evidence()[field] for field in
+                         ("conclusion", "observed_at", "previous_failure_at")))
+
+    def test_missing_or_same_second_contradictory_observation_clears_success(self):
+        for same_second in (False, True):
+            with self.subTest(same_second=same_second):
+                self.setUp()
+                self.assertEqual("success", self.run_report())
+                if same_second:
+                    self.degrade_candidate()
+                else:
+                    self.pods.clear()
+                    self.now = NEXT
+                self.assertEqual("inconclusive", self.run_report())
+                self.assertEqual("neutral", self.github.runs[0]["conclusion"])
+                self.kube.objects = cluster()
+                self.now = LATER
+                self.assertEqual("success", self.run_report())
+
+    def test_application_replacement_clears_failure_during_either_read_window(self):
+        for change_during_lookup in (False, True):
+            with self.subTest(change_during_lookup=change_during_lookup):
+                self.setUp()
+                self.actionable_failure()
+                self.kube.objects = cluster()
+                application = self.kube.objects[APP_PATH]
+                self.now = LATER
+                app_reads = 0
+                new_uid = "aaaa0000-0000-0000-0000-000000000009"
+
+                def replacing_kube(method, path):
+                    nonlocal app_reads
+                    if path == APP_PATH:
+                        app_reads += 1
+                        if app_reads == 2 and not change_during_lookup:
+                            application["metadata"]["uid"] = new_uid
+                    return self.kube(method, path)
+
+                def replacing_github(method, path, token, body=None, expected=200):
+                    if change_during_lookup and "/commits/" in path:
+                        application["metadata"]["uid"] = new_uid
+                    return self.github(method, path, token, body, expected)
+
+                clock = datetime.fromisoformat(self.now.replace("Z", "+00:00")).timestamp()
+                with patch.object(reporter.time, "time", return_value=clock):
+                    self.assertEqual("inconclusive", reporter.run(self.config, replacing_kube, replacing_github,
+                                                                 lambda _: "secret-app-jwt"))
+                self.assertEqual(("neutral", new_uid, None), tuple(self.evidence()[field] for field in
+                                 ("conclusion", "application_uid", "previous_failure_at")))
+
+    def test_clock_regression_clears_contradicted_failure_without_renewing_evidence(self):
+        self.actionable_failure()
+        self.now = FIRST
+        self.assertEqual("inconclusive", self.run_report())
+        self.assertEqual(NEXT, self.evidence()["observed_at"])
+        self.kube.objects = cluster()
+        self.assertEqual("inconclusive", self.run_report())
+        self.assertEqual(("neutral", NEXT, None), tuple(self.evidence()[field] for field in
+                         ("conclusion", "observed_at", "previous_failure_at")))
 
     def add_old_replicaset(self, replicas):
         old = copy.deepcopy(self.sets[0])
@@ -320,7 +541,7 @@ class ReporterTest(unittest.TestCase):
     def test_ready_candidate_does_not_confirm_success_while_old_pod_is_active(self):
         self.surge_rollout(degraded=False)
         self.assertEqual("inconclusive", self.run_report())
-        self.assertEqual([], self.github.requests)
+        self.assert_no_check_write()
 
     def test_surge_failure_is_not_conclusive_with_mixed_identity(self):
         for changed in ("missing target", "wrong target digest", "running target missing digest",
@@ -347,13 +568,13 @@ class ReporterTest(unittest.TestCase):
                 elif changed == "candidate still progressing":
                     self.deployment["status"]["conditions"][0]["reason"] = "ReplicaSetUpdated"
                 self.assertEqual("inconclusive", self.run_report())
-                self.assertEqual([], self.github.requests)
+                self.assert_no_check_write()
 
     def test_scaled_down_history_does_not_prevent_confirmation(self):
         self.add_old_replicaset(0)
         self.assertEqual("success", self.run_report())
 
-    def test_ambiguous_observations_do_not_authenticate_or_publish(self):
+    def test_ambiguous_observations_do_not_publish_a_check(self):
         variants = {
             "no pods": lambda: self.pods.clear(),
             "old generation": lambda: self.deployment["status"].update(observedGeneration=6),
@@ -386,7 +607,7 @@ class ReporterTest(unittest.TestCase):
                 self.setUp()
                 change()
                 self.assertEqual("inconclusive", self.run_report())
-                self.assertEqual([], self.github.requests)
+                self.assert_no_check_write()
 
     def test_retries_do_not_create_duplicate_check_runs(self):
         self.assertEqual("success", self.run_report())
@@ -394,6 +615,7 @@ class ReporterTest(unittest.TestCase):
         self.assertEqual(1, len(self.github.runs))
         self.assertFalse(any(method == "PATCH" for method, _, _ in self.github.requests))
         self.deployment["metadata"]["generation"] = self.deployment["status"]["observedGeneration"] = 8
+        self.now = NEXT
         self.assertEqual("success", self.run_report())
         self.assertEqual(1, len(self.github.runs))
         self.assertTrue(any(method == "PATCH" for method, _, _ in self.github.requests))
@@ -424,14 +646,14 @@ class ReporterTest(unittest.TestCase):
             return result
 
         with self.assertRaises(OSError):
-            reporter.run(self.config, self.kube, lose_response, lambda _: "secret-app-jwt")
+            self.run_report(lose_response)
         self.assertEqual("success", self.run_report())
         self.assertEqual(1, len(self.github.runs))
 
     def test_kubernetes_missing_resource_is_not_a_failed_rollout(self):
         self.kube.objects[DEPLOYMENT_PATH] = reporter.ResponseError(404)
         self.assertEqual("inconclusive", self.run_report())
-        self.assertEqual([], self.github.requests)
+        self.assert_no_check_write()
 
     def test_kubernetes_permission_failure_is_not_a_failed_rollout(self):
         self.kube.objects[DEPLOYMENT_PATH] = reporter.ResponseError(403)
