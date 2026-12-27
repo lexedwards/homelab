@@ -31,7 +31,7 @@ flowchart LR
     collector["Observability Warehouse collector"]
     app -->|"Fetches its password"| bao
     app -->|"Verified TLS"| nft --> pg
-    bao -->|"Rotates n8n login over verified TLS"| nft
+    bao -->|"Rotates application logins over verified TLS"| nft
     operator -->|"Verified TLS for monitoring; local peer for administration"| pg
     pg -->|"archive_command"| pgbr
     pgbr -->|"Backups and WAL"| nfs
@@ -329,6 +329,52 @@ exact-path read policy, CSI mount, and Helm wiring. Do not let the workload
 rotate passwords or administer the engine. Test a fresh verified TLS connection with
 the new password after rotation and controlled n8n pod replacement, and
 confirm the old password fails on a fresh connection.
+
+## Enroll Talos Sentinel
+
+The PostgreSQL operator owns the database, TLS certificate and pgBackRest
+recovery. The OpenBao administrator owns rotation. The workload owner
+supplies the verified database hostname and CA, and mounts the current
+password from `database/static-creds/talos`. Never put passwords in
+OpenTofu, cloud-init, Git, command arguments or logs.
+
+1. Complete the shared cluster and operator setup first. Check that
+   `PUBLIC` has no `CONNECT` on `postgres` or `template1`, and that the
+   Talos roles and database do not exist. Confirm the worker source
+   addresses and OpenBao source as described in [client access](#client-access).
+2. On an existing VM, copy the reviewed
+   [enrollment SQL](infrastructure/config/talos-roles.sql) to the path
+   below over verified SSH. Add `openbao_talos` beside `openbao_n8n` in
+   both the maintenance allow rule and the following deny rule in
+   [the HBA policy](infrastructure/config/pg_hba.conf.tftpl). Preserve
+   the private source values. Check `pg_hba_file_rules` for errors and
+   reload PostgreSQL. New VMs already have these files.
+3. Run once under an approved change:
+
+   ```bash
+   sudo -u postgres psql -X -d postgres --file=/usr/local/share/homelab-postgresql/talos-roles.sql
+   ```
+
+   Both logins start without passwords. If enrollment stops, inspect
+   roles, grants and the database's `datallowconn` before continuing.
+   Do not drop a database or rerun first boot.
+4. Use the [plugin enrollment procedure](#enroll-the-operator-and-n8n)
+   with a separate connection, login `openbao_talos`, and only the `talos`
+   static role. Rotate the plugin password, then enable the static role.
+   The plugin can take over `talos` through its role administration
+   privilege. Keep its credentials separate from the workload and n8n.
+5. With verified TLS and fresh connections, check that `talos` can run
+   migrations in its own database. Confirm the two application logins
+   cannot enter each other's databases and that each plugin cannot
+   rotate the other login. Reject non-TLS connections. After rotation,
+   wait for CSI refresh, verify a new connection and confirm the old
+   password fails. Existing sessions do not prove rotation.
+
+Before accepting deliveries, confirm a successful backup and an isolated
+restore that includes Talos data and grants. After a restore, keep intake
+paused until the OpenBao administrator reconciles both Talos passwords
+and the workload owner verifies fresh connections and stored deliveries.
+Never roll back the shared cluster to undo an application release.
 
 ## Backups and Failure Visibility
 

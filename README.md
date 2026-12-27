@@ -129,7 +129,8 @@ service-owned DNS. Initialization and unseal remain operator-managed.
 
 [PostgreSQL](services/postgresql/README.md) defines one private PostgreSQL 19
 VM on `store` for homelab applications, with n8n as the first consumer.
-OpenBao manages the n8n password. Clients connect over verified TLS, each to
+OpenBao manages the n8n password. A separate enrollment script prepares
+Talos Sentinel for rotation. Clients connect over verified TLS, each to
 its own database. Encrypted pgBackRest backups go to TrueNAS on the same host,
 on storage separate from the VM disk.
 Alloy on the VM sends database metrics and filtered logs to Observability

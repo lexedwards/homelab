@@ -28,6 +28,9 @@ locals {
     "/usr/local/share/homelab-postgresql/n8n-roles.sql" = {
       mode = "0644", source = "config/n8n-roles.sql"
     }
+    "/usr/local/share/homelab-postgresql/talos-roles.sql" = {
+      mode = "0644", source = "config/talos-roles.sql"
+    }
     "/usr/local/share/homelab-postgresql/telemetry-role.sql" = {
       mode = "0644", source = "config/telemetry-role.sql"
     }

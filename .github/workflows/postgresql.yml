@@ -1,0 +1,40 @@
+name: PostgreSQL
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/postgresql.yml'
+      - 'services/postgresql/**'
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: services/postgresql/infrastructure
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: opentofu/setup-opentofu@a1320f892987e89d278cc92dc5adc984fb93aca4 # v2.0.2
+        with:
+          tofu_version: '1.13.11'
+          tofu_wrapper: false
+      - run: make init
+      - run: make validate
+      - run: python3 -B scripts/check-service-boundaries.py
+        working-directory: .
+      - name: Install PostgreSQL 19
+        run: |
+          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
+          sudo apt-get install --yes --no-install-recommends postgresql-19
+      - name: Enroll both applications and exercise migration and rotation privileges
+        run: |
+          pg_virtualenv -v 19 psql -X -v ON_ERROR_STOP=1 -d postgres \
+            -f config/n8n-roles.sql -c '\connect postgres' -f config/talos-roles.sql \
+            -c 'SET ROLE talos; CREATE TABLE public.migration_probe (id bigint PRIMARY KEY);' \
+            -c '\connect postgres' -c 'SET ROLE openbao_talos; ALTER ROLE talos PASSWORD NULL;'
