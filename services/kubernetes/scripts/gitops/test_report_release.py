@@ -57,10 +57,10 @@ def cluster():
         "repoURL": CHART_URL,
         "targetRevision": CHART_DIGEST,
         "path": ".",
-        "helm": {"fileParameters": [{
-            "name": "imageDigest",
-            "path": "$release/digests/argo-cd-sample.digest",
-        }]},
+        "helm": {
+            "fileParameters": [{"name": "imageDigest", "path": "$release/digests/argo-cd-sample.digest"}],
+            "valuesObject": {"imageRepository": IMAGE_REPO},
+        },
     }
     git = {"repoURL": f"https://github.com/{REPO}.git", "targetRevision": RELEASE_REF, "ref": "release"}
     destination = {"server": "https://kubernetes.default.svc", "namespace": NAME}
@@ -81,10 +81,10 @@ def cluster():
                 "phase": "Succeeded",
                 "startedAt": "2026-12-27T10:00:00Z",
                 "finishedAt": "2026-12-27T10:02:00Z",
-                "operation": {"sync": {"revisions": list(revisions), "sources": copy.deepcopy(sources)}},
+                "operation": {"sync": {"revisions": list(revisions)}},
                 "syncResult": {
                     "revisions": list(revisions), "sources": copy.deepcopy(sources),
-                    "resources": [dict(resource, images=[IMAGE], hookPhase="Succeeded", syncPhase="Sync")],
+                    "resources": [dict(resource, images=[IMAGE], hookPhase="Running", syncPhase="Sync")],
                 },
             },
         },

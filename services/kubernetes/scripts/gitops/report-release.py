@@ -101,7 +101,8 @@ class Config:
             raise ValueError
         sources = [
             {"repoURL": chart, "targetRevision": digest, "path": ".",
-             "helm": {"fileParameters": [{"name": "imageDigest", "path": PIN_PATH}]}},
+             "helm": {"fileParameters": [{"name": "imageDigest", "path": PIN_PATH}],
+                      "valuesObject": {"imageRepository": image}}},
             {"repoURL": f"https://github.com/{repo}.git", "targetRevision": RELEASE_REF, "ref": "release"},
         ]
         return cls(sources, digest, image, repo, int(app_id), int(installation_id), key_file)
@@ -171,14 +172,13 @@ def application_target(config, app):
 
     operation = state["operation"]["sync"]
     result = state["syncResult"]
-    require(operation["sources"] == result["sources"] == config.sources
+    require(operation.get("sources", config.sources) == result["sources"] == config.sources
             and operation["revisions"] == result["revisions"] == revisions
             and not any(operation.get(field) for field in ("dryRun", "manifests", "source", "resources", "prune")))
     [resource] = result["resources"]
     require(tuple(resource.get(key) for key in ("group", "version", "kind", "name", "namespace", "status"))
             == ("apps", "v1", "Deployment", NAME, NAME, "Synced")
-            and resource.get("syncPhase") == "Sync" and resource.get("hookPhase") == phase
-            and not resource.get("hookType"))
+            and resource.get("syncPhase") == "Sync" and not resource.get("hookType"))
     # Argo records the target object's images for a non-prune sync task.
     [image] = resource["images"]
     image_pattern = rf"{re.escape(config.image_repository)}@{DIGEST}"

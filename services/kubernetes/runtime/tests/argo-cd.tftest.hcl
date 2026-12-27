@@ -1,5 +1,21 @@
-mock_provider "kubernetes" {}
-mock_provider "external" {}
+mock_provider "kubernetes" {
+  mock_data "kubernetes_config_map_v1" {
+    defaults = { data = { "ca.crt" = "synthetic-cluster-CA" } }
+  }
+  mock_data "kubernetes_resource" {
+    defaults = {
+      object = {
+        metadata = { uid = "synthetic-worker-uid" }
+        status   = { addresses = [{ type = "InternalIP", address = "192.0.2.21" }] }
+      }
+    }
+  }
+}
+mock_provider "external" {
+  mock_data "external" {
+    defaults = { result = { content = "c3ludGhldGljLWNoYXJ0" } }
+  }
+}
 mock_provider "vault" {}
 
 override_data {
@@ -138,5 +154,63 @@ run "argo_cd_sample_uses_the_release_ref_only_for_the_digest" {
       !can(kubernetes_manifest.argo_cd_sample_application[0].manifest.spec.source)
     )
     error_message = "The release ref must feed only the digest file to the reviewed, digest-pinned OCI chart."
+  }
+}
+
+run "argo_cd_reporter_reads_only_the_sample_and_mounts_its_app_key" {
+  command = plan
+
+  variables {
+    cluster_api = {
+      kubeconfig_path = "/synthetic/kubeconfig"
+      api_host        = "https://api.example.invalid:6443"
+      ssh_user        = "operator"
+      workers         = ["only-worker"]
+    }
+    openbao_endpoint_file = abspath("./tests/openbao-endpoint.json")
+    secrets_platform = {
+      auth_mount   = "test-cluster"
+      api_audience = "synthetic-audience"
+      workers = {
+        only-worker = { node_uid = "synthetic-worker-uid", host_key = "ssh-ed25519 dGVzdA==" }
+      }
+    }
+    argo_cd_chart_archive  = "/synthetic/argo-cd.tgz"
+    argo_cd_sample_enabled = true
+    argo_cd_sample_release = {
+      chart_repository = "ghcr.io/example/chart"
+      chart_digest     = "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+      image_repository = "ghcr.io/example/image"
+    }
+    argo_cd_sample_reporter = {
+      image                  = "ghcr.io/example/tools@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+      github_app_id          = 101
+      github_installation_id = 102
+      key_path               = "kv/data/kubernetes/gitops-test"
+    }
+  }
+
+  assert {
+    condition = (
+      one(one(kubernetes_role_v1.argo_cd_reporter["application"].rule).resource_names) == "argo-cd-sample" &&
+      one(one(kubernetes_role_v1.argo_cd_reporter["application"].rule).verbs) == "get" &&
+      kubernetes_role_binding_v1.argo_cd_reporter["rollout"].metadata[0].namespace == "argo-cd-sample" &&
+      alltrue([for rule in kubernetes_role_v1.argo_cd_reporter["rollout"].rule :
+        length(setsubtract(rule.verbs, toset(["get", "list"]))) == 0
+      ]) &&
+      one(output.argo_cd_reporter_key_enrollment.secret_paths) == "kv/data/kubernetes/gitops-test"
+    )
+    error_message = "The reporter must be read-only in the two intended namespaces and enroll only its exact key record."
+  }
+
+  assert {
+    condition = (
+      kubernetes_manifest.argo_cd_reporter[0].manifest.spec.concurrencyPolicy == "Forbid" &&
+      one([
+        for volume in kubernetes_manifest.argo_cd_reporter[0].manifest.spec.jobTemplate.spec.template.spec.volumes :
+        volume.csi.driver if volume.name == "github"
+      ]) == "secrets-store.csi.k8s.io"
+    )
+    error_message = "Reporter jobs must serialize observations and mount the App key through CSI."
   }
 }
