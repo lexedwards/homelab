@@ -81,7 +81,7 @@ def cluster():
                 "phase": "Succeeded",
                 "startedAt": "2026-12-27T10:00:00Z",
                 "finishedAt": "2026-12-27T10:02:00Z",
-                "operation": {"sync": {"revisions": list(revisions)}},
+                "operation": {"initiatedBy": {"username": "operator"}, "sync": {"revisions": list(revisions)}},
                 "syncResult": {
                     "revisions": list(revisions), "sources": copy.deepcopy(sources),
                     "resources": [dict(resource, images=[IMAGE], hookPhase="Running", syncPhase="Sync")],
@@ -201,7 +201,65 @@ class ReporterTest(unittest.TestCase):
         self.assertNotIn("private-node", repr(run))
         self.assertTrue(set(self.kube.requests) <= {("GET", path) for path in cluster()})
 
-    def test_current_progress_deadline_failure_is_distinct_from_inconclusive(self):
+    def test_typed_lists_supply_missing_item_type_metadata(self):
+        for item in (self.sets[0], self.pods[0]):
+            del item["apiVersion"], item["kind"]
+        self.assertEqual("success", self.run_report())
+
+    def test_typed_lists_reject_contradictory_item_type_metadata(self):
+        del self.sets[0]["kind"]
+        self.pods[0]["kind"] = "Service"
+        self.assertEqual("inconclusive", self.run_report())
+        self.assertEqual([], self.github.requests)
+
+    def test_kubernetes_tls_uses_the_policy_allowed_fqdn(self):
+        with patch.object(reporter.ssl, "SSLContext") as tls, patch.object(reporter, "https_json") as request, \
+                patch.object(Path, "read_text", return_value="projected-token\n"):
+            reporter.kubernetes_client()("GET", APP_PATH)
+            tls.assert_called_once_with(reporter.ssl.PROTOCOL_TLS_CLIENT)
+            tls.return_value.load_verify_locations.assert_called_once_with(
+                cafile="/var/run/secrets/kubernetes.io/serviceaccount/ca.crt")
+            request.assert_called_once_with("kubernetes.default.svc.cluster.local", tls.return_value,
+                                            "GET", APP_PATH, "projected-token")
+
+    def selective_operation(self):
+        operation = self.app["status"]["operationState"]["operation"]
+        operation["initiatedBy"] = {"automated": True}
+        operation["sync"].update(
+            sources=copy.deepcopy(self.app["spec"]["sources"]), autoHealAttemptsCount=1,
+            resources=[{"group": "apps", "kind": "Deployment", "name": NAME}],
+        )
+        return operation
+
+    def test_exact_controller_self_heal_can_confirm_the_rollout(self):
+        self.selective_operation()
+        self.assertEqual("success", self.run_report())
+
+    def test_manual_or_mismatched_selective_operations_are_inconclusive(self):
+        for changed in ("manual", "claimed automation", "wrong resource", "wrong namespace", "extra resource",
+                        "wrong source", "old revision"):
+            with self.subTest(changed=changed):
+                self.setUp()
+                operation = self.selective_operation()
+                sync = operation["sync"]
+                if changed == "manual":
+                    operation["initiatedBy"] = {"username": "operator"}
+                elif changed == "claimed automation":
+                    operation["initiatedBy"]["username"] = "operator"
+                elif changed == "wrong resource":
+                    sync["resources"][0]["name"] = "other"
+                elif changed == "wrong namespace":
+                    sync["resources"][0]["namespace"] = "other"
+                elif changed == "extra resource":
+                    sync["resources"].append(dict(sync["resources"][0], name="other"))
+                elif changed == "wrong source":
+                    sync["sources"].reverse()
+                elif changed == "old revision":
+                    sync["revisions"][1] = "d" * 40
+                self.assertEqual("inconclusive", self.run_report())
+                self.assertEqual([], self.github.requests)
+
+    def degrade_candidate(self):
         self.app["status"]["health"]["status"] = "Degraded"
         op = self.app["status"]["operationState"]
         op["phase"] = "Failed"
@@ -214,6 +272,9 @@ class ReporterTest(unittest.TestCase):
         self.pods[0]["status"] = {"phase": "Pending", "conditions": [{"type": "Ready", "status": "False"}],
                                   "containerStatuses": [{"name": "pause", "state": {"waiting": {}},
                                                          "ready": False, "imageID": ""}]}
+
+    def test_current_progress_deadline_failure_is_distinct_from_inconclusive(self):
+        self.degrade_candidate()
         self.assertEqual("failure", self.run_report())
         self.assertEqual("failure", self.github.runs[0]["conclusion"])
         self.assertIn("ProgressDeadlineExceeded", repr(self.github.runs[0]["output"]))
@@ -226,6 +287,67 @@ class ReporterTest(unittest.TestCase):
         old["spec"]["replicas"] = replicas
         old["status"].update(replicas=replicas, readyReplicas=replicas, availableReplicas=replicas)
         self.sets.append(old)
+
+    def surge_rollout(self, *, degraded=True):
+        self.add_old_replicaset(1)
+        old = self.sets[1]
+        old_image = f"{IMAGE_REPO}@sha256:" + "d" * 64
+        old["spec"]["template"]["spec"]["containers"][0]["image"] = old_image
+        for labels in (old["metadata"]["labels"], old["spec"]["selector"]["matchLabels"],
+                       old["spec"]["template"]["metadata"]["labels"]):
+            labels["pod-template-hash"] = "abc123"
+        pod = copy.deepcopy(self.pods[0])
+        pod["metadata"].update(name=f"{NAME}-old-pod", uid="aaaa0000-0000-0000-0000-000000000006",
+                               labels=dict(old["metadata"]["labels"]), ownerReferences=owned(
+                                   "ReplicaSet", "apps/v1", old["metadata"]["name"], old["metadata"]["uid"]))
+        pod["spec"]["containers"][0]["image"] = old_image
+        pod["status"]["containerStatuses"][0]["imageID"] = old_image
+        self.pods.append(pod)
+        if degraded:
+            self.degrade_candidate()
+        ready = 1 if degraded else 2
+        self.deployment["status"].update(replicas=2, readyReplicas=ready, availableReplicas=ready)
+        return pod
+
+    def test_progress_deadline_can_confirm_failed_candidate_while_old_pod_is_available(self):
+        old_pod = self.surge_rollout()
+        self.pods.reverse()
+        self.assertEqual("failure", self.run_report())
+        [run] = self.github.runs
+        self.assertIn(UIDS[3], run["output"]["summary"])
+        self.assertNotIn(old_pod["metadata"]["uid"], run["output"]["summary"])
+
+    def test_ready_candidate_does_not_confirm_success_while_old_pod_is_active(self):
+        self.surge_rollout(degraded=False)
+        self.assertEqual("inconclusive", self.run_report())
+        self.assertEqual([], self.github.requests)
+
+    def test_surge_failure_is_not_conclusive_with_mixed_identity(self):
+        for changed in ("missing target", "wrong target digest", "running target missing digest",
+                        "unknown old owner", "wrong old template hash", "stale generation", "candidate still progressing"):
+            with self.subTest(changed=changed):
+                self.setUp()
+                old_pod = self.surge_rollout()
+                target = self.pods[0]
+                if changed == "missing target":
+                    self.pods.remove(target)
+                elif changed == "wrong target digest":
+                    target["status"]["containerStatuses"][0]["imageID"] = old_pod["spec"]["containers"][0]["image"]
+                elif changed == "running target missing digest":
+                    target["status"]["phase"] = "Running"
+                    target["status"]["containerStatuses"][0]["state"] = {
+                        "running": {"startedAt": "2026-12-27T10:01:30Z"},
+                    }
+                elif changed == "unknown old owner":
+                    old_pod["metadata"]["ownerReferences"][0]["uid"] = UIDS[0]
+                elif changed == "wrong old template hash":
+                    old_pod["metadata"]["labels"]["pod-template-hash"] = "unknown"
+                elif changed == "stale generation":
+                    self.deployment["status"]["observedGeneration"] = 6
+                elif changed == "candidate still progressing":
+                    self.deployment["status"]["conditions"][0]["reason"] = "ReplicaSetUpdated"
+                self.assertEqual("inconclusive", self.run_report())
+                self.assertEqual([], self.github.requests)
 
     def test_scaled_down_history_does_not_prevent_confirmation(self):
         self.add_old_replicaset(0)

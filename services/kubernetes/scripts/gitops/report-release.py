@@ -139,9 +139,11 @@ class Observation:
                 "conclusion": self.conclusion, "output": {"title": title, "summary": summary}}
 
 
-def identity(obj, api_version, kind, namespace, name=None):
+def identity(obj, api_version, kind, namespace, name=None, *, typed_item=False):
     meta = obj["metadata"]
-    require(obj["apiVersion"] == api_version and obj["kind"] == kind and meta["namespace"] == namespace
+    supplied_type = (obj.get("apiVersion", api_version), obj.get("kind", kind)) if typed_item else (
+        obj["apiVersion"], obj["kind"])
+    require(supplied_type == (api_version, kind) and meta["namespace"] == namespace
             and matches(r"[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?", meta["name"])
             and (name is None or meta["name"] == name) and matches(UID, meta["uid"])
             and isinstance(meta["resourceVersion"], str) and meta["resourceVersion"]
@@ -170,11 +172,20 @@ def application_target(config, app):
     require(matches(TIME, started) and matches(TIME, finished)
             and datetime.fromisoformat(started[:-1]) <= datetime.fromisoformat(finished[:-1]))
 
-    operation = state["operation"]["sync"]
+    request = state["operation"]
+    operation = request["sync"]
     result = state["syncResult"]
     require(operation.get("sources", config.sources) == result["sources"] == config.sources
             and operation["revisions"] == result["revisions"] == revisions
-            and not any(operation.get(field) for field in ("dryRun", "manifests", "source", "resources", "prune")))
+            and not any(operation.get(field) for field in ("dryRun", "manifests", "source", "prune")))
+    selected = operation.get("resources", [])
+    require(isinstance(selected, list))
+    if selected:
+        deployment = {"group": "apps", "kind": "Deployment", "name": NAME}
+        initiator = request["initiatedBy"]
+        require(initiator["automated"] is True and not initiator.get("username")
+                and operation.get("sources") == config.sources
+                and selected in ([deployment], [dict(deployment, namespace=NAME)]))
     [resource] = result["resources"]
     require(tuple(resource.get(key) for key in ("group", "version", "kind", "name", "namespace", "status"))
             == ("apps", "v1", "Deployment", NAME, NAME, "Synced")
@@ -186,16 +197,16 @@ def application_target(config, app):
     return meta, revisions[1], image, finished, health
 
 
-def owner(meta, api_version, kind, expected):
-    actual = [ref for ref in meta["ownerReferences"] if ref.get("controller") is True]
-    require(len(actual) == 1 and tuple(actual[0].get(key) for key in ("apiVersion", "kind", "name", "uid"))
-            == (api_version, kind, expected["name"], expected["uid"]))
+def controller(meta, api_version, kind):
+    [reference] = [ref for ref in meta["ownerReferences"] if ref.get("controller") is True]
+    require((reference["apiVersion"], reference["kind"]) == (api_version, kind))
+    return reference["uid"], reference["name"]
 
 
-def one_image(spec, image):
+def one_image(spec):
     [container] = spec["containers"]
-    require(not spec.get("initContainers") and not spec.get("ephemeralContainers")
-            and container["name"] == "pause" and container["image"] == image)
+    require(not spec.get("initContainers") and not spec.get("ephemeralContainers") and container["name"] == "pause")
+    return container["image"]
 
 
 def generation(meta, status):
@@ -210,6 +221,32 @@ def items(document, version, kind):
     return document["items"]
 
 
+def replica_counts(status, replicas, ready):
+    return (count(status.get("replicas", 0), replicas) and count(status.get("terminatingReplicas", 0), 0)
+            and all(count(status.get(key, 0), ready) for key in ("readyReplicas", "availableReplicas")))
+
+
+def pod_matches(pod, labels, image, *, ready):
+    require(all(pod["metadata"]["labels"].get(key) == value for key, value in labels.items())
+            and one_image(pod["spec"]) == image)
+    status = pod["status"]
+    [ready_condition] = [c["status"] for c in status["conditions"] if c["type"] == "Ready"]
+    [container] = status["containerStatuses"]
+    require(container["name"] == "pause" and container["ready"] is ready
+            and ready_condition == ("True" if ready else "False"))
+    image_id = container.get("imageID", "")
+    matches_manifest = image_id in (image, f"docker-pullable://{image}", f"containerd://{image}")
+    state = container["state"]
+    if ready:
+        require(status["phase"] == "Running" and container["started"] is True and set(state) == {"running"}
+                and matches(TIME, state["running"]["startedAt"]) and matches_manifest)
+    else:
+        [state_name] = state
+        require(status["phase"] in ("Pending", "Running") and state_name in ("waiting", "running", "terminated")
+                and isinstance(state[state_name], dict)
+                and (matches_manifest or (image_id == "" and state_name == "waiting")))
+
+
 def rollout(deployment, replicasets, pods, image, health):
     deploy = identity(deployment, "apps/v1", "Deployment", NAME, NAME)
     status, spec = deployment["status"], deployment["spec"]
@@ -217,60 +254,64 @@ def rollout(deployment, replicasets, pods, image, health):
     annotations = deploy["annotations"]
     revision = annotations[REVISION]
     labels = {LABEL: NAME}
+    failure = health == "Degraded"
     require(annotations[TRACKING] == f"{NAME}:apps/Deployment:{NAME}/{NAME}"
             and matches(r"[1-9][0-9]*", revision) and not spec.get("paused") and count(spec["replicas"], 1)
             and spec["selector"] == {"matchLabels": labels} and count(status.get("updatedReplicas"), 1)
-            and count(status.get("replicas"), 1))
-    one_image(spec["template"]["spec"], image)
-
-    current_sets = []
-    for rs in replicasets:
-        meta = identity(rs, "apps/v1", "ReplicaSet", NAME)
-        owner(meta, "apps/v1", "Deployment", deploy)
-        rs_status = rs["status"]
-        generation(meta, rs_status)
-        if meta.get("annotations", {}).get(REVISION) == revision:
-            current_sets.append((meta, rs))
-        else:
-            require(count(rs["spec"]["replicas"], 0) and all(count(rs_status.get(key, 0), 0)
-                    for key in ("replicas", "readyReplicas", "availableReplicas", "terminatingReplicas")))
-
-    [(rs_meta, current)] = current_sets
-    rs_spec, rs_status = current["spec"], current["status"]
-    pod_hash = rs_meta["labels"]["pod-template-hash"]
-    require(matches(r"[a-z0-9]+", pod_hash))
-    hashed_labels = dict(labels, **{"pod-template-hash": pod_hash})
-    require(rs_spec["selector"] == {"matchLabels": hashed_labels}
-            and count(rs_spec["replicas"], 1) and count(rs_status.get("replicas"), 1)
-            and count(status.get("terminatingReplicas", 0), 0) and count(rs_status.get("terminatingReplicas", 0), 0))
-    one_image(rs_spec["template"]["spec"], image)
-
-    [pod] = pods
-    pod_meta = identity(pod, "v1", "Pod", NAME)
-    owner(pod_meta, "apps/v1", "ReplicaSet", rs_meta)
-    require(all(pod_meta["labels"].get(key) == value for key, value in hashed_labels.items()))
-    one_image(pod["spec"], image)
-    pod_status = pod["status"]
-    [ready_condition] = [c["status"] for c in pod_status["conditions"] if c["type"] == "Ready"]
-    [container] = pod_status["containerStatuses"]
-    require(container["name"] == "pause")
-    image_id = container.get("imageID", "")
-    matches_manifest = image_id in (image, f"docker-pullable://{image}", f"containerd://{image}")
-    if health == "Healthy":
-        state = container["state"]
-        require(pod_status["phase"] == "Running" and ready_condition == "True" and container["ready"] is True
-                and container["started"] is True and set(state) == {"running"}
-                and matches(TIME, state["running"]["startedAt"]) and matches_manifest
-                and all(count(s.get(key), 1) for s in (status, rs_status) for key in ("readyReplicas", "availableReplicas")))
-        conclusion = "success"
-    else:
+            and one_image(spec["template"]["spec"]) == image)
+    if failure:
         [progress] = [c for c in status["conditions"] if c["type"] == "Progressing"]
-        require(progress["status"] == "False" and progress["reason"] == "ProgressDeadlineExceeded"
-                and pod_status["phase"] in ("Pending", "Running") and ready_condition == "False"
-                and container["ready"] is False and (image_id == "" or matches_manifest)
-                and all(count(s.get(key, 0), 0) for s in (status, rs_status) for key in ("readyReplicas", "availableReplicas")))
-        conclusion = "failure"
-    return deploy["uid"], current_generation, rs_meta["uid"], pod_meta["uid"], conclusion
+        require(progress["status"] == "False" and progress["reason"] == "ProgressDeadlineExceeded")
+
+    active = {}
+    target = None
+    known = set()
+    for rs in replicasets:
+        meta = identity(rs, "apps/v1", "ReplicaSet", NAME, typed_item=True)
+        key = (meta["uid"], meta["name"])
+        require(meta["uid"] not in known and controller(meta, "apps/v1", "Deployment") == (deploy["uid"], NAME))
+        known.add(meta["uid"])
+        rs_spec, rs_status = rs["spec"], rs["status"]
+        generation(meta, rs_status)
+        rs_revision = meta["annotations"][REVISION]
+        require(matches(r"[1-9][0-9]*", rs_revision) and int(rs_revision) <= int(revision))
+        candidate = rs_revision == revision
+        if not candidate and count(rs_spec["replicas"], 0):
+            require(replica_counts(rs_status, 0, 0))
+            continue
+
+        rs_image = one_image(rs_spec["template"]["spec"])
+        if candidate:
+            require(target is None and rs_image == image)
+            target = key
+        else:
+            repo = image.split("@", 1)[0]
+            require(failure and rs_image != image and matches(rf"{re.escape(repo)}@{DIGEST}", rs_image))
+        pod_hash = meta["labels"]["pod-template-hash"]
+        require(matches(r"[a-z0-9]+", pod_hash))
+        hashed_labels = dict(labels, **{"pod-template-hash": pod_hash})
+        ready = not (candidate and failure)
+        require(rs_spec["selector"] == {"matchLabels": hashed_labels}
+                and count(rs_spec["replicas"], 1) and replica_counts(rs_status, 1, int(ready))
+                and all(record[0] != hashed_labels for record in active.values()))
+        active[key] = (hashed_labels, rs_image, ready)
+
+    total = len(active)
+    require(target is not None and 1 <= total <= (2 if failure else 1) and len(pods) == total
+            and replica_counts(status, total, total - int(failure)))
+    target_pod_uid = None
+    seen_pods = set()
+    for pod in pods:
+        meta = identity(pod, "v1", "Pod", NAME, typed_item=True)
+        require(meta["uid"] not in seen_pods)
+        seen_pods.add(meta["uid"])
+        key = controller(meta, "apps/v1", "ReplicaSet")
+        hashed_labels, rs_image, ready = active.pop(key)
+        pod_matches(pod, hashed_labels, rs_image, ready=ready)
+        if key == target:
+            target_pod_uid = meta["uid"]
+    require(target_pod_uid is not None)
+    return deploy["uid"], current_generation, target[0], target_pod_uid, "failure" if failure else "success"
 
 
 def observe(config, kube):
@@ -328,7 +369,7 @@ def kubernetes_client():
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
     context.load_verify_locations(cafile=str(SERVICE_ACCOUNT / "ca.crt"))
     token = (SERVICE_ACCOUNT / "token").read_text().strip()
-    return lambda method, path: https_json("kubernetes.default.svc", context, method, path, token)
+    return lambda method, path: https_json("kubernetes.default.svc.cluster.local", context, method, path, token)
 
 
 def github_client():
