@@ -112,9 +112,60 @@ desired state in reviewed Git; manual cluster edits will not persist.
 Automatic pruning is off, and the sync refuses a resource tracked by another
 Application. No existing workload should be adopted.
 
+### Use the protected release ref
+
+See [ADR 019][release-authority] for the release write boundary. The default
+sample reads the chart and initial pin from reviewed Git. To switch it to
+automated releases, first review the GitHub rules and
+verify the writer can update only the protected release ref. Bootstrap that
+ref with one lowercase digest in `digests/argo-cd-sample.digest`. Confirm that
+the reviewed GHCR chart and pinned image are readable from the target cluster
+over verified TLS before switching.
+
+Set `argo_cd_sample_release` in ignored runtime inputs. Supply the untagged
+chart and image repositories and the reviewed chart's OCI digest. The plan
+should replace the Application's single source with these ordered sources:
+
+1. The reviewed OCI chart at its immutable digest. Its configuration fixes the
+   image repository independently of the release ref.
+2. The protected Homelab release ref, used only to read the digest file. This
+   source has no application path and cannot supply additional manifests.
+
+Argo CD reports those source revisions in that order. Verify the chart digest
+and release commit in both the desired and operation result revisions before
+treating the reported status as evidence about a release. Do not enable the
+writer until the sample is healthy at its initial pin and the reporting path
+is qualified.
+
+### Report the running release
+
+Install and verify the Secrets Store CSI platform and its OpenBao provider
+before planning the reporter. The reporter needs a separate GitHub App
+installed only on Homelab, with Checks write and no Contents write. Keep its
+private key in a dedicated OpenBao KV-v2 record with field `private_key`.
+
+Set `argo_cd_sample_reporter` through ignored runtime inputs. Use a reviewed
+digest-pinned tool image containing Python 3 and OpenSSL. The runtime creates
+an exact-record enrollment role and a read-only workload role. Use the
+protected `argo_cd_reporter_key_enrollment` output to issue a short-lived
+writer and enroll the key through protected input. Do not enter the key into
+OpenTofu or create a Kubernetes Secret. If the record is not ready, the CSI
+mount prevents the reporter from starting.
+
+After rollout, verify the CronJob can read the specific Argo Application and
+sample Deployment, and Pods and ReplicaSets only in the sample namespace.
+Confirm the job's Check Run is attributed to the reporter App and is attached
+to the release-ref commit. Compare its chart, release and image digests
+against the Argo operation and running container identity. A missing report
+is insufficient evidence to treat a release as failed.
+
+Rotate the App key by enrolling its replacement in the same record. Verify a
+subsequent job can publish a check before removing the old key from GitHub.
+
 ### Remove the sample
 
-Review removal separately. Set `enabled = false` under `automated` in the
+Review removal separately. Pause the GitHub writer and remove the reporter if
+they are in use. Set `enabled = false` under `automated` in the
 Application's OpenTofu declaration and apply that saved change before removing
 workloads. Confirm `spec.syncPolicy.automated.enabled` is `false` and no sync is
 in progress. The Application has no cascading deletion finalizer; the
@@ -123,8 +174,8 @@ controller does not have delete permission in the sample namespace.
 Confirm the namespace contains only the disposable sample and no data or
 unrelated workloads. Delete the sample Deployment and verify its Pods have
 terminated while the deny-all policy is still in place. Remove the namespace
-destruction guard in a reviewed change and set
-`argo_cd_sample_enabled = false`. Inspect the saved plan and apply it only if
+destruction guard in a reviewed change. Set `argo_cd_sample_enabled = false`
+and clear `argo_cd_sample_release` in the same change. Inspect the saved plan and apply it only if
 it removes the sample objects and leaves the base install unchanged. Verify
 removal before deleting the dedicated repository Secret and revoking its
 credential. To retain any workload, stop before namespace deletion and arrange
@@ -213,6 +264,7 @@ custody until removal has been verified. Do not uninstall with direct Helm or
 delete under OpenTofu while another owner is still active.
 
 [adr]: ../../docs/adrs/018-kubernetes-gitops.md
+[release-authority]: ../../docs/adrs/019-gitops-release-authority.md
 [pin]: platform/argo-cd/chart.json
 [release]: https://github.com/argoproj/argo-helm/releases/tag/argo-cd-10.20.14
 [provenance]: https://github.com/argoproj/argo-helm/tree/argo-cd-10.20.14#verifying-chart-provenance

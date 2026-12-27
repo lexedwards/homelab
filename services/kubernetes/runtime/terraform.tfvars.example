@@ -104,3 +104,16 @@
 # argo_cd_chart_archive =
 # Enable only after the Argo CD install and read-only Git credential enrollment.
 # argo_cd_sample_enabled = false
+# argo_cd_sample_release = null
+# argo_cd_sample_release = {
+#   chart_repository =
+#   chart_digest     =
+#   image_repository =
+# }
+# argo_cd_sample_reporter = null
+# argo_cd_sample_reporter = {
+#   image                  =
+#   github_app_id          =
+#   github_installation_id =
+#   key_path               =
+# }

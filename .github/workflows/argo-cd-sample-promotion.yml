@@ -1,0 +1,76 @@
+name: Argo CD sample promotion
+
+on:
+  schedule:
+    - cron: '17,47 * * * *'
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - '.github/workflows/argo-cd-sample-promotion.yml'
+      - '.github/scripts/argo_cd_sample_promotion.py'
+      - '.github/scripts/test_argo_cd_sample_promotion.py'
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: python3 -B -m unittest discover -s .github/scripts -p test_argo_cd_sample_promotion.py -v
+
+  promote:
+    if: >-
+      github.repository == 'lexedwards/homelab' &&
+      github.ref == 'refs/heads/main' &&
+      github.ref_protected &&
+      (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') &&
+      vars.ARGO_CD_SAMPLE_PROMOTION_ENABLED == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment: argo-cd-sample-promotion
+    concurrency:
+      group: argo-cd-sample-release-pins
+      cancel-in-progress: false
+    permissions:
+      actions: read
+      attestations: read
+      contents: read
+    env:
+      PROMOTION_ENABLED: ${{ vars.ARGO_CD_SAMPLE_PROMOTION_ENABLED }}
+      PROMOTION_REPOSITORY: lexedwards/homelab
+      # Set these literals in a reviewed change before activation.
+      PRODUCER_REPO: ''
+      PRODUCER_WORKFLOW: ''
+      PRODUCER_IMAGE: ''
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Verify current source, build and image
+        id: verify
+        env:
+          PROMOTION_READ_TOKEN: ${{ github.token }}
+        run: python3 -B .github/scripts/argo_cd_sample_promotion.py verify "$RUNNER_TEMP/argo-cd-sample-plan.json"
+      - name: Mint release writer token
+        if: steps.verify.outputs.ready == 'true'
+        id: writer
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          client-id: ${{ vars.ARGO_CD_SAMPLE_WRITER_CLIENT_ID }}
+          private-key: ${{ secrets.ARGO_CD_SAMPLE_WRITER_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ github.event.repository.name }}
+          permission-contents: write
+      - name: Write the single release pin if it is still current
+        if: steps.verify.outputs.ready == 'true'
+        env:
+          PROMOTION_READ_TOKEN: ${{ github.token }}
+          PROMOTION_WRITE_TOKEN: ${{ steps.writer.outputs.token }}
+        run: python3 -B .github/scripts/argo_cd_sample_promotion.py write "$RUNNER_TEMP/argo-cd-sample-plan.json"
