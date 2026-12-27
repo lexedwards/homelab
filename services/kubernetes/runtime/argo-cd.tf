@@ -75,7 +75,7 @@ resource "kubernetes_manifest" "argo_cd" {
       targetNamespace = kubernetes_namespace_v1.argo_cd[0].metadata[0].name
       timeout         = "10m0s"
       failurePolicy   = "retry"
-      backOffLimit    = 0
+      backOffLimit    = 2
       valuesContent   = file("${local.argo_cd_platform}/values.yaml")
     }
   }

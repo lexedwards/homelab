@@ -33,8 +33,15 @@ notifications.
    and runs the workloads on eligible workers.
 5. Check that the CRDs are Established and the native Helm install succeeds.
    Check rollout status for the server, repo-server, Redis and application
-   controller. Nothing should be enrolled. Run a fresh plan with the same input
-   and expect no changes.
+   controller. Inspect the installed `default` AppProject: it must have no
+   allowed sources or destinations and must deny namespaced resources. Nothing
+   should be enrolled. Run a fresh plan with the same input and expect no changes.
+
+If the install Job exhausts its retry budget, inspect its conditions and logs
+and fix the cause. Under rollout approval, check that the failed Job still
+belongs to the `argocd` HelmChart, then delete that Job alone. The Helm controller
+recreates it and keeps ownership of the release. Check the replacement Job and
+workloads before proceeding; an empty OpenTofu plan does not prove readiness.
 
 ## Access and rotate credentials
 
@@ -62,23 +69,40 @@ then passes that PEM to the operator:
 ```
 
 Confirm the file contains a certificate before use. Do not export the Secret
-as YAML or JSON.
-Use the PEM with `--server-crt`; `--skip-test-tls` skips the CLI's separate
-preflight probe, while the actual login checks the certificate.
+as YAML or JSON. On Linux, set `SSL_CERT_FILE` for this CLI session only. Use
+the same protected config and certificate for every command in the session:
 
 ```bash
-argocd --config '<protected-session-file>' login 'localhost:<local-port>' \
-  --username admin --server-crt '<verified-public-certificate-pem>' --skip-test-tls
+local_argo() {
+  SSL_CERT_FILE='<verified-public-certificate-pem>' \
+    argocd --config '<protected-session-file>' "$@"
+}
+
+local_argo login 'localhost:<local-port>' --username admin
+local_argo context
+local_argo account get-user-info
 ```
 
 On first install, use the `argocd-initial-admin-secret` password through secure
-operator access. Rotate it with `argocd account update-password` using interactive
-prompts, confirm the new password works and delete the initial Secret. Set the
-`operator` password with `argocd account update-password --account operator`.
-Keep each password in scoped OpenBao custody and use the `operator` login for
-routine inspection. Confirm `argocd app list` succeeds when logged in and that
-an unauthenticated request to `/api/v1/applications` is rejected. Log out and
-close the port-forward when finished.
+operator access. Verify the active endpoint is the port-forward and the identity
+is `admin` before rotating credentials. Use `local_argo account update-password`
+with interactive prompts, confirm the new password works and delete the initial
+Secret. Set the `operator` password with
+`local_argo account update-password --account operator`. Keep each password in
+scoped OpenBao custody. Use `local_argo logout 'localhost:<local-port>'` to
+revoke the admin session before logging in as `operator`.
+
+As `operator`, confirm the application list succeeds and both permission checks
+return `no`:
+
+```bash
+local_argo app list
+local_argo account can-i sync applications '*'
+local_argo account can-i update projects default
+```
+
+Verify that an unauthenticated request to `/api/v1/applications` is rejected
+over trusted TLS. Log out and close the port-forward when finished.
 
 Rotate passwords using the same prompts and verify the new login before retiring
 the old custody record. If the server certificate changes, obtain the new public
