@@ -43,6 +43,8 @@ class GitHubFixture:
         self.attested_digest = DIGEST[7:]
         self.invocation = RUN_URI
         self.reject_attestation = False
+        self.image_media_type = "application/vnd.oci.image.manifest.v1+json"
+        self.image_platform = "linux\namd64"
         self.pin = OLD_DIGEST
         self.previous_source = PREVIOUS_SHA
         self.compare = "ahead"
@@ -56,6 +58,8 @@ class GitHubFixture:
         assert "PROMOTION_READ_TOKEN" not in env and "PROMOTION_WRITE_TOKEN" not in env
         if args[:3] == ["docker", "buildx", "imagetools"]:
             assert "GH_TOKEN" not in env
+            if args[4] == f"{IMAGE}@{DIGEST}":
+                return self.response(args, f"{self.image_media_type}\n{self.image_platform}", raw=True)
             assert args[4] == f"{IMAGE}:sha-{SOURCE_SHA}"
             return self.response(args, DIGEST, raw=True)
         if args[:3] == ["gh", "attestation", "verify"]:
@@ -244,6 +248,16 @@ class PromotionTests(unittest.TestCase):
         self.github.conclusion = "failure"
         with self.assertRaisesRegex(promotion.Rejected, "did not succeed"):
             self.verify()
+        self.assertEqual(self.github.commits, [])
+
+    def test_ambiguous_or_unsupported_runtime_identity_is_rejected(self):
+        for field, value in [
+            ("image_media_type", "application/vnd.oci.image.index.v1+json"),
+            ("image_platform", "linux\narm64"),
+        ]:
+            with self.subTest(field=field), patch.object(self.github, field, value):
+                with self.assertRaisesRegex(promotion.Rejected, "single linux/amd64"):
+                    self.verify()
         self.assertEqual(self.github.commits, [])
 
     def test_successful_promotion_replayed_at_same_sha_is_a_no_op(self):

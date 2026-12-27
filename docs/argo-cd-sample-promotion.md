@@ -54,8 +54,11 @@ Promoted-Image: ghcr.io/OWNER/IMAGE@sha256:DIGEST
 
 Use a GitHub-hosted runner in the selected workflow, triggered by `push` to
 `main`. Build the triggering commit, push the image to GHCR at
-`sha-<full-source-SHA>`, and capture the pushed manifest digest. Publish both
-GitHub artifact attestations from that workflow attempt: SLSA v1 provenance
+`sha-<full-source-SHA>`, and capture the pushed manifest digest. Publish a
+single `linux/amd64` manifest. An OCI index is unsuitable for this sample:
+the reporter verifies the running manifest digest directly.
+
+Publish GitHub artifact attestations from that workflow attempt: SLSA v1 provenance
 and an SPDX SBOM. Use the exact `ghcr.io/OWNER/IMAGE` subject name and the
 pushed `sha256:` digest for both. Build, push and attestations must all succeed
 for the workflow run to succeed. Do not assign publisher credentials to

@@ -16,6 +16,10 @@ REPOSITORY = r"[a-zA-Z0-9-]+/[a-zA-Z0-9_.-]+"
 SHA = r"[0-9a-f]{40}"
 DIGEST = r"sha256:[0-9a-f]{64}"
 PREDICATES = ("https://slsa.dev/provenance/v1", "https://spdx.dev/Document")
+IMAGE_MANIFESTS = (
+    "application/vnd.oci.image.manifest.v1+json",
+    "application/vnd.docker.distribution.manifest.v2+json",
+)
 COMMIT = """
 mutation($input: CreateCommitOnBranchInput!) {
   createCommitOnBranch(input: $input) { commit { oid } }
@@ -242,6 +246,12 @@ def verify(github, target, producer, checkout_sha):
         "Could not compare the promoted and candidate source commits.",
     )
     require(ancestry["status"] == "ahead", "This source SHA is not a descendant of the promoted source.")
+    media_type, os_name, architecture = command([
+        "docker", "buildx", "imagetools", "inspect", f"{producer.image}@{digest}",
+        "--format", '{{printf "%s\\n%s\\n%s" .Manifest.MediaType .Image.OS .Image.Architecture}}',
+    ], "Could not inspect the pinned image manifest and platform.").splitlines()
+    require(media_type in IMAGE_MANIFESTS and (os_name, architecture) == ("linux", "amd64"),
+            "Expected a single linux/amd64 image manifest, not an index.")
     verify_attestations(github, producer, build, digest)
     return Plan(head, digest, build)
 
