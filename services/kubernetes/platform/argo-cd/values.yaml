@@ -1,0 +1,67 @@
+fullnameOverride: argocd
+createClusterRoles: false
+createAggregateRoles: false
+
+crds:
+  install: false
+
+global:
+  networkPolicy:
+    create: false
+    metricsNamespaceSelector:
+      matchLabels:
+        kubernetes.io/metadata.name: argocd
+
+configs:
+  cm:
+    admin.enabled: true
+    accounts.operator: login
+    users.anonymous.enabled: false
+    exec.enabled: false
+  params:
+    server.insecure: false
+  rbac:
+    policy.default: role:authenticated
+    policy.csv: |
+      g, operator, role:readonly
+
+dex:
+  enabled: false
+applicationSet:
+  replicas: 0
+notifications:
+  enabled: false
+
+server:
+  service:
+    type: ClusterIP
+  ingress:
+    enabled: false
+
+repoServer:
+  networkPolicy:
+    create: true
+redis:
+  networkPolicy:
+    create: true
+
+extraObjects:
+  - apiVersion: networking.k8s.io/v1
+    kind: NetworkPolicy
+    metadata:
+      name: argocd-default-deny-ingress
+      namespace: argocd
+    spec:
+      podSelector: {}
+      policyTypes: [Ingress]
+  - apiVersion: argoproj.io/v1alpha1
+    kind: AppProject
+    metadata:
+      name: default
+      namespace: argocd
+    spec:
+      sourceRepos: []
+      destinations: []
+      namespaceResourceBlacklist:
+        - group: "*"
+          kind: "*"
