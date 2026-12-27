@@ -25,6 +25,16 @@ run "argo_cd_requires_an_explicit_cluster_connection" {
   expect_failures = [var.argo_cd_chart_archive]
 }
 
+run "argo_cd_sample_requires_the_platform" {
+  command = plan
+
+  variables {
+    argo_cd_sample_enabled = true
+  }
+
+  expect_failures = [var.argo_cd_sample_enabled]
+}
+
 run "argo_cd_installs_into_the_private_namespace_with_separately_owned_crds" {
   command = plan
 

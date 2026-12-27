@@ -18,6 +18,7 @@ configs:
     accounts.operator: login
     users.anonymous.enabled: false
     exec.enabled: false
+    resource.respectRBAC: strict
   params:
     server.insecure: false
   rbac:

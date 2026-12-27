@@ -1,0 +1,33 @@
+{{- $digest := required "imageDigest is required" .Values.imageDigest -}}
+{{- if not (and (kindIs "string" $digest) (regexMatch "^sha256:[0-9a-f]{64}$" (trimSuffix "\n" (toString $digest)))) -}}
+{{- fail "imageDigest must contain one lowercase sha256 digest" -}}
+{{- end }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ .Release.Name }}
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: {{ .Release.Name }}
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: {{ .Release.Name }}
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65535
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: pause
+          image: {{ printf "docker.io/rancher/mirrored-pause@%s" (trimSuffix "\n" $digest) | quote }}
+          imagePullPolicy: IfNotPresent
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]

@@ -28,6 +28,7 @@ Each feature is independently optional:
 | `gateway_https_qualification` | Production Certificate for `gateway-check` in the approved private zone; no listener on its own |
 | `gateway_n8n_https` | Separate production Certificate for `n8n` in the approved private zone, using the shared production Issuer |
 | `argo_cd_chart_archive` | [Private Argo CD](../ARGO-CD.md), its CRDs and an empty default project; no enrolled applications |
+| `argo_cd_sample_enabled` | [Optional GitOps sample enrolment](../ARGO-CD.md#enrol-the-sample) after Argo CD is installed, including its dedicated namespace, permissions, AppProject and Application |
 
 Telemetry and private DNS need only the common API connection, not CSI/OpenBao
 workload integration. The secret platform accepts a nonempty reviewed worker
@@ -49,7 +50,7 @@ owns only `rke2-coredns` HelmChartConfig, not its rendered ConfigMap or release.
 Keep the private forwarding resolver internal; mixed public/private resolvers
 can return intermittent negative answers. Follow [DNS checks](../SECRETS.md).
 
-Normal runtime has no synthetic applications or recovery-custody writer grants.
+Runtime has no sample applications or recovery-custody writer grants by default.
 [Secret-delivery fixtures](../examples/secret-delivery/README.md) use an explicitly
 invoked separate example root, only after CSI CRDs and Kata prerequisites exist.
 Consuming services own their own exact secret access through shared repository

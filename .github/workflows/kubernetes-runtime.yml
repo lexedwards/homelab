@@ -28,3 +28,4 @@ jobs:
           tofu_wrapper: false
       - run: make init
       - run: make validate
+      - run: make -C .. argo-cd-sample-validate

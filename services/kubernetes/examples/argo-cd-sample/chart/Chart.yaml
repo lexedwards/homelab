@@ -1,0 +1,5 @@
+apiVersion: v2
+name: argo-cd-sample
+description: Private Argo CD reconciliation sample
+type: application
+version: 0.1.0
