@@ -2,6 +2,10 @@
 {{- if not (and (kindIs "string" $digest) (regexMatch "^sha256:[0-9a-f]{64}$" (trimSuffix "\n" (toString $digest)))) -}}
 {{- fail "imageDigest must contain one lowercase sha256 digest" -}}
 {{- end }}
+{{- $repository := default "docker.io/rancher/mirrored-pause" .Values.imageRepository -}}
+{{- if not (regexMatch "^(docker\\.io|ghcr\\.io)/[a-z0-9]+([._-][a-z0-9]+)*(/[a-z0-9]+([._-][a-z0-9]+)*)+$" (toString $repository)) -}}
+{{- fail "imageRepository must be an untagged Docker Hub or GHCR repository" -}}
+{{- end }}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -24,7 +28,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: pause
-          image: {{ printf "docker.io/rancher/mirrored-pause@%s" (trimSuffix "\n" $digest) | quote }}
+          image: {{ printf "%s@%s" $repository (trimSuffix "\n" $digest) | quote }}
           imagePullPolicy: IfNotPresent
           securityContext:
             allowPrivilegeEscalation: false

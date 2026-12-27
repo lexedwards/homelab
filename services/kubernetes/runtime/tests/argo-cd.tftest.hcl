@@ -108,3 +108,35 @@ run "argo_cd_sample_reconciles_only_the_intended_workload" {
     error_message = "The sample must reconcile the reviewed branch and correct drift without pruning."
   }
 }
+
+run "argo_cd_sample_uses_the_release_ref_only_for_the_digest" {
+  command = plan
+
+  variables {
+    cluster_api = {
+      kubeconfig_path = "/synthetic/kubeconfig"
+      api_host        = "https://api.example.invalid:6443"
+    }
+    argo_cd_chart_archive  = "/synthetic/argo-cd.tgz"
+    argo_cd_sample_enabled = true
+    argo_cd_sample_release = {
+      chart_repository = "ghcr.io/example/chart"
+      chart_digest     = "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+      image_repository = "ghcr.io/example/image"
+    }
+  }
+
+  assert {
+    condition = (
+      length(kubernetes_manifest.argo_cd_sample_application[0].manifest.spec.sources) == 2 &&
+      kubernetes_manifest.argo_cd_sample_application[0].manifest.spec.sources[0].repoURL == "oci://ghcr.io/example/chart" &&
+      kubernetes_manifest.argo_cd_sample_application[0].manifest.spec.sources[0].targetRevision == "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef" &&
+      kubernetes_manifest.argo_cd_sample_application[0].manifest.spec.sources[0].helm.valuesObject.imageRepository == "ghcr.io/example/image" &&
+      one(kubernetes_manifest.argo_cd_sample_application[0].manifest.spec.sources[0].helm.fileParameters).path == "$release/digests/argo-cd-sample.digest" &&
+      kubernetes_manifest.argo_cd_sample_application[0].manifest.spec.sources[1].targetRevision == "refs/heads/release-pins" &&
+      !can(kubernetes_manifest.argo_cd_sample_application[0].manifest.spec.sources[1].path) &&
+      !can(kubernetes_manifest.argo_cd_sample_application[0].manifest.spec.source)
+    )
+    error_message = "The release ref must feed only the digest file to the reviewed, digest-pinned OCI chart."
+  }
+}

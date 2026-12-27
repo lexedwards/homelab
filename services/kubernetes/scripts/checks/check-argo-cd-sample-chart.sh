@@ -14,6 +14,8 @@ check_image() {
 check_image "$sample/release.digest" "$(cat "$sample/release.digest")"
 alternate=sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
 check_image <(printf '%s\n' "$alternate") "$alternate"
+"${render[@]}" --set-string imageRepository=ghcr.io/example/image --set-file "imageDigest=$sample/release.digest" |
+  grep -Fx "          image: \"ghcr.io/example/image@$(cat "$sample/release.digest")\""
 
 reject() {
   local output
