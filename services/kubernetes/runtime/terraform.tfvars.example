@@ -83,11 +83,6 @@
 #   hostname            =
 #   request_certificate = true
 # }
-# -----------------------------------------------------------------------------
-# Argo CD — Optional, private control plane only
-# -----------------------------------------------------------------------------
-# argo_cd_chart_archive = null
-# argo_cd_chart_archive =
 #
 # Request a production gateway-check certificate only after staging succeeds.
 # gateway_https_qualification = null
@@ -102,3 +97,8 @@
 #   zone                =
 #   request_certificate = true
 # }
+# -----------------------------------------------------------------------------
+# Argo CD — Optional, private control plane only
+# -----------------------------------------------------------------------------
+# argo_cd_chart_archive = null
+# argo_cd_chart_archive =
