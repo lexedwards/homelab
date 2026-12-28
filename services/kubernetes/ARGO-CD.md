@@ -102,7 +102,9 @@ Check requires investigation. A Check alone does not authorise a write.
 Enable the Talos destination and verify the CSI platform first. Under
 separate approval, install a dedicated Checks-write GitHub App only on
 the private delivery repository. Give it no Contents write permission.
-Use a separate App, installation and OpenBao record from the sample.
+Use a separate App and installation from the sample. Use a dedicated
+OpenBao record distinct from the sample and Gateway DNS credential.
+OpenBao grants access to the entire record, even for a single CSI field.
 
 Set `argo_cd_talos_reporter` in ignored runtime inputs. Copy the private
 repository slug, untagged image and chart repositories, chart digest,

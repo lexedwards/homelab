@@ -50,13 +50,14 @@ variable "argo_cd_talos_reporter" {
         can(regex("^[1-9][0-9]{0,19}$", tostring(id)))
       ]) &&
       can(regex("^kv/data/kubernetes/[a-z0-9][a-z0-9_-]*(/[a-z0-9][a-z0-9_-]*)*$", var.argo_cd_talos_reporter.key_path)) &&
+      var.argo_cd_talos_reporter.key_path != var.gateway_dns01_credential_path &&
       (var.argo_cd_sample_reporter == null ? true : (
         var.argo_cd_sample_reporter.key_path != var.argo_cd_talos_reporter.key_path &&
         var.argo_cd_sample_reporter.github_app_id != var.argo_cd_talos_reporter.github_app_id &&
         var.argo_cd_sample_reporter.github_installation_id != var.argo_cd_talos_reporter.github_installation_id
       ))
     )
-    error_message = "Enable the Talos destination and CSI platform. Pin the tool image and use dedicated App, installation and key record identities."
+    error_message = "Enable the Talos destination and CSI platform. Pin the tool image and use a dedicated App, installation and key record separate from the sample and Gateway."
   }
 
   validation {

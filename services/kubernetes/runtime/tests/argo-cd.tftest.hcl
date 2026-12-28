@@ -369,3 +369,39 @@ run "talos_reporter_has_an_independent_identity_and_private_destination" {
     error_message = "Talos must start suspended and bind the private policy and Checks installation."
   }
 }
+
+run "talos_reporter_cannot_share_the_gateway_credential" {
+  command = plan
+  variables {
+    cluster_api = {
+      kubeconfig_path = "/synthetic/kubeconfig"
+      api_host        = "https://api.example.invalid:6443"
+      ssh_user        = "operator"
+      workers         = ["only-worker"]
+    }
+    openbao_endpoint_file = abspath("./tests/openbao-endpoint.json")
+    secrets_platform = {
+      auth_mount   = "test-cluster"
+      api_audience = "synthetic-audience"
+      workers = {
+        only-worker = { node_uid = "synthetic-worker-uid", host_key = "ssh-ed25519 dGVzdA==" }
+      }
+    }
+    argo_cd_chart_archive         = "/synthetic/argo-cd.tgz"
+    argo_cd_talos_enabled         = true
+    gateway_dns01_credential_path = "kv/data/kubernetes/shared"
+    argo_cd_talos_reporter = {
+      image                  = "ghcr.io/example/tools@sha256:${sha256("tools")}"
+      github_app_id          = 201
+      github_installation_id = 202
+      key_path               = "kv/data/kubernetes/shared"
+      github_repository      = "example/delivery"
+      chart_repository       = "ghcr.io/example/app/charts/app"
+      chart_digest           = "sha256:${sha256("chart")}"
+      image_repository       = "ghcr.io/example/app"
+      database_host          = "db.example.invalid"
+      installation_ids       = ["123"]
+    }
+  }
+  expect_failures = [var.argo_cd_talos_reporter]
+}
