@@ -1,7 +1,8 @@
 # Private Argo CD
 
 The Kubernetes runtime optionally installs Argo CD for Git-based application
-delivery. [ADR 018][adr] explains release ownership and recovery. This install
+delivery. [ADR 018][adr] explains release ownership and recovery.
+[ADR 020][private] defines the private application exception. This install
 leaves applications disabled by default. The optional sample uses a separate
 enrolment step. Neither step provisions repository credentials or enables
 notifications.
@@ -267,6 +268,7 @@ custody until removal has been verified. Do not uninstall with direct Helm or
 delete under OpenTofu while another owner is still active.
 
 [adr]: ../../docs/adrs/018-kubernetes-gitops.md
+[private]: ../../docs/adrs/020-private-release-authority.md
 [release-authority]: ../../docs/adrs/019-gitops-release-authority.md
 [pin]: platform/argo-cd/chart.json
 [release]: https://github.com/argoproj/argo-helm/releases/tag/argo-cd-10.20.14
