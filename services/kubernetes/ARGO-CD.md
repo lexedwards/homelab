@@ -103,7 +103,10 @@ it to `private_release.verify_pinned`. This checks that its source still
 belongs to producer `main`, that its recorded run attempt still qualifies
 and that the signed image matches the pin. Missing or expired build
 history stops automation. Use `verify` for a new candidate: it requires
-the current producer tip. Neither check selects a new deployment chart.
+the latest published stable release, even when `main` has advanced.
+Both checks match the Release Please merge, manifest version, GitHub
+release and tag to the signed build. Require independent review and CI
+on the exact PR head before merge. Neither check selects a new deployment chart.
 
 For private recovery, use `private_pin.correct` only after verifying both
 builds, the failed rollout, the healthy parent and schema compatibility.

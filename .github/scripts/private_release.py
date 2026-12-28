@@ -1,6 +1,7 @@
 """Verify the current reviewed producer build without writing a release pin."""
 
 import argparse
+import base64
 from dataclasses import asdict
 import hashlib
 import json
@@ -16,7 +17,7 @@ from cryptography.hazmat.primitives.serialization import load_pem_public_key
 from jsonschema import Draft7Validator
 
 from argo_cd_sample_promotion import (
-    DIGEST, MAIN, PREDICATES, GitHub, Producer, Rejected, Skipped,
+    DIGEST, MAIN, PREDICATES, SHA, GitHub, Producer, Rejected, Skipped,
     require, require_descendant, successful_build, unique_object, validate,
 )
 
@@ -26,21 +27,27 @@ MANIFEST = "application/vnd.oci.image.manifest.v1+json"
 MAX_BYTES = 16 * 1024 * 1024
 
 
-def reviewed_build(github, producer, workflow_id, reviewer, *, pinned=None):
+def latest_release(github, producer):
+    release = github.get(f"repos/{producer.repo}/releases/latest", "Cannot read latest release.")
+    return validate(SHA, release["target_commitish"], "Expected a release at an exact commit.")
+
+
+def released_build(github, producer, workflow_id, *, pinned=None):
     repo = producer.repo
     tip = github.head(repo, "main")
-    sha = tip
-    if pinned is not None:
+    if pinned is None:
+        sha = latest_release(github, producer)
+    else:
         require(pinned.signed is True and pinned.build is not None and pinned.source == pinned.build.sha,
                 "Expected an inspected signed release with build metadata.")
         sha = pinned.source
-        if sha != tip:
-            require_descendant(github, producer, sha, tip)
+    if sha != tip:
+        require_descendant(github, producer, sha, tip)
     build = successful_build(github, producer, sha)
     require(pinned is None or pinned.build == build, "Pinned build attempt changed.")
 
     def get(path):
-        return github.get(f"repos/{repo}/{path}", "Cannot read producer review or run.")
+        return github.get(f"repos/{repo}/{path}", "Cannot read producer release or run.")
 
     run = get(f"actions/runs/{build.run}")
     require(run["id"] == build.run and run["workflow_id"] == workflow_id and run["run_attempt"] == build.attempt
@@ -60,15 +67,19 @@ def reviewed_build(github, producer, workflow_id, reviewer, *, pinned=None):
               and p["base"]["ref"] == "main" and p["base"]["repo"]["full_name"] == repo]
     require(len(pulls) < 100 and len(merged) == 1, "Cannot identify one merged pull request.")
     pr = merged[0]
-    reviews = get(f"pulls/{pr['number']}/reviews?per_page=100")
-    decisions = [r for r in reviews if r["user"]["login"] == reviewer and r["commit_id"] == pr["head"]["sha"]
-                 and r["state"] != "PENDING" and r["submitted_at"] <= pr["merged_at"]]
-    require(len(reviews) < 100 and decisions, "No conclusive review on the merged head.")
-    last = decisions[-1]
-    require(last["state"] == "APPROVED" or (
-        pr["user"]["login"] == reviewer and last["state"] == "COMMENTED"
-        and (last["body"] or "").strip().lower().rstrip(".!") in ("lgtm", "looks good")
-    ), "The latest owner review did not approve this head.")
+    require(pr["user"]["login"] == "github-actions[bot]" and pr["head"]["repo"]["full_name"] == repo
+            and pr["head"]["ref"].startswith("release-please--branches--main--components--"),
+            "Expected a Release Please pull request.")
+    file = get(f"contents/.release-please-manifest.json?ref={sha}")
+    manifest = json.loads(base64.b64decode(file["content"]), object_pairs_hook=unique_object)
+    tag = "v" + validate(r"[0-9]+\.[0-9]+\.[0-9]+", manifest["."], "Expected a stable version.")
+    release = get("releases/latest" if pinned is None else f"releases/tags/{tag}")
+    require(release["tag_name"] == tag and release["target_commitish"] == sha
+            and release["author"]["login"] == "github-actions[bot]"
+            and release["draft"] is False and release["prerelease"] is False,
+            "Expected a published release at the manifest version.")
+    ref = get(f"git/ref/tags/{tag}")["object"]
+    require(ref["type"] == "commit" and ref["sha"] == sha, "Release tag moved.")
     return build
 
 
@@ -149,18 +160,18 @@ def subjects(bundle, producer, build, chart, schema):
     return image, package
 
 
-def verify(github, registry, producer, workflow_id, reviewer, chart, key, schema):
-    return _verify(github, registry, producer, workflow_id, reviewer, chart, key, schema, None)
+def verify(github, registry, producer, workflow_id, chart, key, schema):
+    return _verify(github, registry, producer, workflow_id, chart, key, schema, None)
 
 
-def verify_pinned(github, registry, producer, workflow_id, reviewer, chart, key, schema, release):
+def verify_pinned(github, registry, producer, workflow_id, chart, key, schema, release):
     """Reverify an inspected pin, never select it as a new promotion candidate."""
     require(release is not None, "Missing release.")
-    return _verify(github, registry, producer, workflow_id, reviewer, chart, key, schema, release)
+    return _verify(github, registry, producer, workflow_id, chart, key, schema, release)
 
 
-def _verify(github, registry, producer, workflow_id, reviewer, chart, key, schema, pinned):
-    build = reviewed_build(github, producer, workflow_id, reviewer, pinned=pinned)
+def _verify(github, registry, producer, workflow_id, chart, key, schema, pinned):
+    build = released_build(github, producer, workflow_id, pinned=pinned)
     bundle = evidence(registry, producer, build, key)
     image, package = subjects(bundle, producer, build, chart, schema)
     require(pinned is None or image == pinned.digest, "Signed image differs from the release pin.")
@@ -173,14 +184,14 @@ def _verify(github, registry, producer, workflow_id, reviewer, chart, key, schem
     helm = json.loads(content(registry, chart, package, "manifest"), object_pairs_hook=unique_object)
     require(helm["mediaType"] == MANIFEST and helm["config"]["mediaType"] == "application/vnd.cncf.helm.config.v1+json",
             "Expected an OCI Helm chart.")
-    require(reviewed_build(github, producer, workflow_id, reviewer, pinned=pinned) == build,
+    require(released_build(github, producer, workflow_id, pinned=pinned) == build,
             "Producer changed during verification.")
     return {**asdict(build), "image": image, "chart": package}
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    for name in ("repo", "workflow", "reviewer", "image", "chart"):
+    for name in ("repo", "workflow", "image", "chart"):
         parser.add_argument(f"--{name}", required=True)
     parser.add_argument("--workflow-id", type=int, required=True)
     parser.add_argument("--key", type=Path, required=True)
@@ -190,9 +201,9 @@ def main():
         producer = Producer(args.repo, args.workflow, args.image)
         validate(r"ghcr\.io/[a-z0-9_-]+/[a-z0-9][a-z0-9._/-]*", args.chart, "Invalid chart repository.")
         result = verify(GitHub(os.environ.get("PRODUCER_READ_TOKEN")), Registry(), producer,
-                        args.workflow_id, args.reviewer, args.chart, load_pem_public_key(args.key.read_bytes()), args.schema)
+                        args.workflow_id, args.chart, load_pem_public_key(args.key.read_bytes()), args.schema)
     except (Rejected, Skipped, OSError, ValueError, KeyError, IndexError, TypeError, RecursionError, subprocess.TimeoutExpired):
-        sys.exit("No verified release. Check the producer run, review, read grants and signed evidence.")
+        sys.exit("No verified release. Check the producer run, tag, read grants and signed evidence.")
     print(json.dumps(result))
 
 

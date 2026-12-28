@@ -76,12 +76,13 @@ class Transaction(unittest.TestCase):
         self.delivery = Delivery()
         self.enterContext(patch("private_pin.command", side_effect=self.graphql))
         self.source = Mock()
-        self.source.head.return_value = BUILD.sha
+        self.latest = BUILD.sha
         self.run = dict(id=42, run_attempt=2, head_sha=BUILD.sha, head_branch="main", event="push",
                         repository={"full_name": PRODUCER.repo}, head_repository={"full_name": PRODUCER.repo},
                         path=PRODUCER.workflow_path, status="completed", conclusion="success")
         self.compare = {"status": "ahead"}
         self.source.get.side_effect = lambda route, reason: (
+            {"target_commitish": self.latest} if route.endswith("/releases/latest") else
             self.compare if "/compare/" in route else {"total_count": 1, "workflow_runs": [self.run]}
         )
         self.authorize = Mock(return_value=True)
@@ -160,7 +161,7 @@ class Transaction(unittest.TestCase):
             (self.delivery, "main", CHILD),
             (self, "compare", {"status": "diverged"}),
             (self, "run", self.run | {"run_attempt": 3}),
-            (self.source.head, "return_value", "1" * 40),
+            (self, "latest", "1" * 40),
             (self.authorize, "return_value", None),
         ]:
             with self.subTest(field=field):

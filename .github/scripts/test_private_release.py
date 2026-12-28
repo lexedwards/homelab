@@ -41,8 +41,11 @@ class GitHub:
         self.jobs = [dict(name=name, run_id=123, run_attempt=2, head_sha=SHA, conclusion="success",
                           labels=["ubuntu-24.04"], runner_group_name="GitHub Actions")
                      for name in ("check", "package", "eligible", "publish")]
-        self.review = dict(commit_id="b" * 40, user={"login": "owner"}, state="COMMENTED",
-                           body="Looks good!", submitted_at="2026-01-01T10:00:00Z")
+        self.release = dict(tag_name="v1.0.0", target_commitish=SHA, draft=False, prerelease=False,
+                            author={"login": "github-actions[bot]"})
+        self.tag = dict(type="commit", sha=SHA)
+        self.author = {"login": "github-actions[bot]"}
+        self.head_ref = dict(ref="release-please--branches--main--components--receiver", repo={"full_name": REPO})
         self.tip = SHA
         self.ancestry = "ahead"
 
@@ -56,10 +59,13 @@ class GitHub:
             "actions/workflows/ci.yml/runs": {"total_count": 1, "workflow_runs": [self.run]},
             "actions/runs/123": self.run,
             "actions/runs/123/attempts/2/jobs": {"total_count": len(self.jobs), "jobs": self.jobs},
-            f"commits/{SHA}/pulls": [dict(number=9, user={"login": "owner"}, head={"sha": "b" * 40},
+            f"commits/{SHA}/pulls": [dict(number=9, user=self.author, head=self.head_ref,
                                          merged_at="2026-01-01T12:00:00Z", merge_commit_sha=SHA,
                                          base={"ref": "main", "repo": {"full_name": REPO}})],
-            "pulls/9/reviews": [self.review],
+            "releases/latest": self.release,
+            "releases/tags/v1.0.0": self.release,
+            "git/ref/tags/v1.0.0": {"object": self.tag},
+            "contents/.release-please-manifest.json": {"content": "eyIuIjoiMS4wLjAifQ=="},
         }[route]
 
 
@@ -100,16 +106,15 @@ class PrivateRelease(unittest.TestCase):
         for name, payload in [("release.json", raw), ("release.sig", (signing_key or self.key).sign(raw))]:
             layers.append(self.registry.store(IMAGE, payload) | {"annotations": {"org.opencontainers.image.title": name}})
         self.registry.objects[f"{IMAGE}:evidence-123-2"] = json.dumps({"layers": layers}).encode()
-        args = (self.github, self.registry, PRODUCER, 17, "owner", CHART,
+        args = (self.github, self.registry, PRODUCER, 17, CHART,
                 self.key.public_key(), Path(os.environ["SPDX_SCHEMA"]))
         return verify(*args) if pinned is None else verify_pinned(*args, pinned)
 
-    def test_historical_release_is_not_a_new_candidate(self):
+    def test_unreleased_commits_do_not_hide_latest_release(self):
         self.github.tip = "f"*40
         release = Release("d"*40, self.image, SHA, Build(SHA, 123, 2), [], True, None)
         self.assertEqual(self.check(pinned=release)["image"], self.image)
-        with self.assertRaises(Rejected):
-            self.check()
+        self.assertEqual(self.check()["sha"], SHA)
         for field, bad in (("signed", False), ("digest", self.chart), ("build", Build(SHA, 123, 1)),
                            ("source", "e"*40)):
             with self.subTest(field=field), self.assertRaises(Rejected):
@@ -140,12 +145,14 @@ class PrivateRelease(unittest.TestCase):
                 finally:
                     target[key] = old
 
-    def test_wrong_workflow_partial_rerun_or_missing_review(self):
+    def test_wrong_workflow_partial_rerun_or_invalid_release(self):
         for target, key, bad in [
             (self.github.run, "workflow_id", 23), (self.github.run, "event", "pull_request"),
             (self.github.jobs[0], "run_attempt", 1), (self.github.jobs[3], "conclusion", "skipped"),
             (self.github.jobs[2], "runner_group_name", "self-hosted"),
-            (self.github.review, "commit_id", SHA), (self.github.review, "body", "Needs work"),
+            (self.github.author, "login", "owner"), (self.github.head_ref, "ref", "feature"),
+            (self.github.release, "draft", True), (self.github.release, "prerelease", True),
+            (self.github.release, "tag_name", "v2.0.0"), (self.github.tag, "sha", "c"*40),
         ]:
             with self.subTest(key=key), self.assertRaises(Rejected):
                 old, target[key] = target[key], bad
@@ -167,9 +174,9 @@ class PrivateRelease(unittest.TestCase):
         with self.assertRaisesRegex(Rejected, "platform"):
             self.check()
 
-    def test_review_dismissed_during_registry_read(self):
+    def test_tag_moved_during_registry_read(self):
         def fetch(kind, ref):
-            self.github.review["state"] = "DISMISSED"
+            self.github.tag["sha"] = "d" * 40
             return self.registry.objects[ref]
 
         self.registry.fetch = fetch
@@ -179,6 +186,7 @@ class PrivateRelease(unittest.TestCase):
     def test_recheck_main_after_registry_read(self):
         def fetch(kind, ref):
             self.github.tip = "f" * 40
+            self.github.ancestry = "diverged"
             return self.registry.objects[ref]
 
         self.registry.fetch = fetch

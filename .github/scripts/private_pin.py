@@ -3,6 +3,8 @@
 from dataclasses import dataclass
 import json
 
+from private_release import latest_release
+
 from argo_cd_sample_promotion import (
     DIGEST, RELEASE, REPOSITORY, SHA, GitHub, command, pin_change, release_state,
     require, require_descendant, successful_build, validate,
@@ -97,7 +99,7 @@ def promote(reader, source, mint_writer, target, producer, head, build, digest, 
     change = pin_change(target.repo, head, producer, build, digest, f"Promote {target.app} image", pin=target.pin)
     require(authorize(current, build, digest) is True, "Missing current promotion approval.")
     require(successful_build(source, producer, build.sha) == build, "Producer attempt changed.")
-    require(source.head(producer.repo, "main") == build.sha, "Producer changed.")
+    require(latest_release(source, producer) == build.sha, "Producer release changed.")
     return _submit(reader, mint_writer, target, producer, change, build, digest, None)
 
 
