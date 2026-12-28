@@ -24,7 +24,9 @@ database credentials or access to the receiver's OpenBao record.
    and rendered image. Under rollout approval, sync and wait for
    `Synced` and `Healthy`. Check the [reporter evidence][reporter] on the
    exact release commit. Stop if the App identity, image, chart, release
-   SHA or running pod differs. Record the pod UID.
+   SHA or running pod differs. Save the Check ID, `observed_at`,
+   conclusion and pod UID now and after restart. The reporter can update
+   the same Check in place.
 4. After the first migration, verify the [observer grants][observer].
    Confirm a signed exchange on the current policy revision before
    enabling writes. Keep automatic correction off until its exercise.
