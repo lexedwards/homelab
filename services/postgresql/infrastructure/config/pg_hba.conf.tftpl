@@ -1,5 +1,5 @@
 # Managed by the PostgreSQL service cloud-init. Applications connect over TLS
-# to the database named after their role; every other path is rejected.
+# to their own database. The observer has a separate source allowlist.
 # TYPE    DATABASE  USER      ADDRESS   METHOD
 local     all       postgres            peer
 local     postgres  alloy               peer
@@ -9,6 +9,10 @@ hostssl   all       postgres,alloy all  reject
 hostssl   postgres  openbao_n8n,openbao_talos ${openbao_cidr} scram-sha-256
 hostssl   postgres  postgres_operator ${operator_cidr} scram-sha-256
 hostssl   all       openbao_n8n,openbao_talos,postgres_operator all reject
+%{ for cidr in observer_cidrs ~}
+hostssl   talos     talos_observer ${cidr} scram-sha-256
+%{ endfor ~}
+hostssl   all       talos_observer all reject
 %{ for cidr in client_cidrs ~}
 hostssl   sameuser  all       ${cidr}   scram-sha-256
 %{ endfor ~}

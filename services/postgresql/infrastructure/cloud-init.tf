@@ -31,6 +31,9 @@ locals {
     "/usr/local/share/homelab-postgresql/talos-roles.sql" = {
       mode = "0644", source = "config/talos-roles.sql"
     }
+    "/usr/local/share/homelab-postgresql/talos-observer.sql" = {
+      mode = "0644", source = "config/talos-observer.sql"
+    }
     "/usr/local/share/homelab-postgresql/telemetry-role.sql" = {
       mode = "0644", source = "config/telemetry-role.sql"
     }
@@ -101,9 +104,10 @@ locals {
     "${local.cluster_config}/pg_hba.conf" = {
       owner = "postgres:postgres", mode = "0640"
       content = templatefile("${path.module}/config/pg_hba.conf.tftpl", {
-        client_cidrs  = local.client_cidrs
-        openbao_cidr  = var.openbao_source_cidr
-        operator_cidr = var.operator_source_cidr
+        client_cidrs   = local.client_cidrs
+        observer_cidrs = sort(tolist(var.talos_observer_sources))
+        openbao_cidr   = var.openbao_source_cidr
+        operator_cidr  = var.operator_source_cidr
       })
     }
     "/etc/pgbackrest.conf" = {
