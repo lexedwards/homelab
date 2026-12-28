@@ -41,7 +41,10 @@ run "argo_cd_leaves_the_cluster_unchanged_when_disabled" {
     condition = (
       length(kubernetes_namespace_v1.argo_cd) == 0 &&
       length(kubernetes_manifest.argo_cd_crd) == 0 &&
-      length(kubernetes_manifest.argo_cd) == 0
+      length(kubernetes_manifest.argo_cd) == 0 &&
+      length(kubernetes_secret_v1.argo_cd_destination) == 0 &&
+      length(kubernetes_role_v1.argo_cd_talos) == 0 &&
+      length(kubernetes_role_binding_v1.argo_cd_talos) == 0
     )
     error_message = "The runtime must not install any Argo CD resources by default."
   }
@@ -55,6 +58,64 @@ run "argo_cd_requires_an_explicit_cluster_connection" {
   }
 
   expect_failures = [var.argo_cd_chart_archive]
+}
+
+run "talos_requires_the_platform" {
+  command = plan
+  variables {
+    argo_cd_talos_enabled = true
+  }
+  expect_failures = [var.argo_cd_talos_enabled]
+}
+
+run "talos_destination_is_namespace_scoped" {
+  command = plan
+  variables {
+    cluster_api = {
+      kubeconfig_path = "/synthetic/kubeconfig"
+      api_host        = "https://api.example.invalid:6443"
+    }
+    argo_cd_chart_archive = "/synthetic/argo-cd.tgz"
+    argo_cd_talos_enabled = true
+  }
+  assert {
+    condition = (
+      one(kubernetes_secret_v1.argo_cd_destination).data.namespaces == "talos" &&
+      one(kubernetes_secret_v1.argo_cd_destination).data.clusterResources == "false" &&
+      length(kubernetes_manifest.argo_cd_sample_application) == 0 &&
+      one(kubernetes_role_binding_v1.argo_cd_talos).metadata[0].namespace == "talos" &&
+      one(one(kubernetes_role_binding_v1.argo_cd_talos).subject).namespace == "argocd" &&
+      one(one(kubernetes_role_binding_v1.argo_cd_talos).subject).name == "argocd-application-controller" &&
+      one(kubernetes_role_v1.argo_cd_talos).metadata[0].namespace == "talos" &&
+      toset([for rule in one(kubernetes_role_v1.argo_cd_talos).rule :
+        "${one(rule.api_groups)}/${one(rule.resources)}:${join(",", sort(rule.verbs))}"
+        ]) == toset([
+        "apps/deployments:create,get,list,patch,watch", "/services:create,get,list,patch,watch",
+        "apps/replicasets:get,list,watch", "/pods:get,list,watch",
+      ])
+    )
+    error_message = "Only the Argo controller may reconcile Talos Deployments and Services and observe their children."
+  }
+}
+
+run "talos_and_sample_share_one_cluster_registration" {
+  command = plan
+  variables {
+    cluster_api = {
+      kubeconfig_path = "/synthetic/kubeconfig"
+      api_host        = "https://api.example.invalid:6443"
+    }
+    argo_cd_chart_archive  = "/synthetic/argo-cd.tgz"
+    argo_cd_talos_enabled  = true
+    argo_cd_sample_enabled = true
+  }
+  assert {
+    condition = (
+      one(kubernetes_secret_v1.argo_cd_destination).data.namespaces == "argo-cd-sample,talos" &&
+      one(kubernetes_secret_v1.argo_cd_destination).data.server == "https://kubernetes.default.svc"
+    )
+    error_message = "Both destinations must use one namespace-limited local cluster."
+  }
 }
 
 run "argo_cd_sample_requires_the_platform" {
@@ -110,7 +171,9 @@ run "argo_cd_sample_reconciles_only_the_intended_workload" {
       one(kubernetes_manifest.argo_cd_sample_project[0].manifest.spec.destinations).namespace == "argo-cd-sample" &&
       one(kubernetes_manifest.argo_cd_sample_project[0].manifest.spec.clusterResourceBlacklist).kind == "*" &&
       one(kubernetes_manifest.argo_cd_sample_project[0].manifest.spec.namespaceResourceWhitelist).kind == "Deployment" &&
-      kubernetes_role_binding_v1.argo_cd_sample[0].metadata[0].namespace == "argo-cd-sample"
+      kubernetes_role_binding_v1.argo_cd_sample[0].metadata[0].namespace == "argo-cd-sample" &&
+      one(kubernetes_secret_v1.argo_cd_destination).data.namespaces == "argo-cd-sample" &&
+      length(kubernetes_role_v1.argo_cd_talos) == 0
     )
     error_message = "The project and role binding must limit reconciliation to the private sample."
   }

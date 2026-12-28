@@ -32,13 +32,11 @@ variable "argo_cd_sample_release" {
 }
 
 locals {
-  argo_cd_sample          = "argo-cd-sample"
-  argo_cd_sample_repo     = "https://github.com/lexedwards/homelab.git"
-  argo_cd_sample_server   = "https://kubernetes.default.svc"
-  argo_cd_controller_name = "argocd-application-controller"
-  argo_cd_release_ref     = "refs/heads/release-pins"
-  argo_cd_release_pin     = "$release/digests/argo-cd-sample.digest"
-  argo_cd_oci_source      = var.argo_cd_sample_release == null ? null : "oci://${var.argo_cd_sample_release.chart_repository}"
+  argo_cd_sample      = "argo-cd-sample"
+  argo_cd_sample_repo = "https://github.com/lexedwards/homelab.git"
+  argo_cd_release_ref = "refs/heads/release-pins"
+  argo_cd_release_pin = "$release/digests/argo-cd-sample.digest"
+  argo_cd_oci_source  = var.argo_cd_sample_release == null ? null : "oci://${var.argo_cd_sample_release.chart_repository}"
   argo_cd_sample_git_source = {
     repoURL        = local.argo_cd_sample_repo
     targetRevision = "refs/heads/main"
@@ -128,22 +126,6 @@ resource "kubernetes_role_binding_v1" "argo_cd_sample" {
   }
 }
 
-resource "kubernetes_secret_v1" "argo_cd_sample_destination" {
-  count = var.argo_cd_sample_enabled ? 1 : 0
-  metadata {
-    name      = local.argo_cd_sample
-    namespace = kubernetes_namespace_v1.argo_cd[0].metadata[0].name
-    labels    = { "argocd.argoproj.io/secret-type" = "cluster" }
-  }
-  data = {
-    name             = local.argo_cd_sample
-    server           = local.argo_cd_sample_server
-    config           = "{}"
-    namespaces       = kubernetes_namespace_v1.argo_cd_sample[0].metadata[0].name
-    clusterResources = "false"
-  }
-}
-
 resource "kubernetes_manifest" "argo_cd_sample_project" {
   count = var.argo_cd_sample_enabled ? 1 : 0
   manifest = {
@@ -159,7 +141,7 @@ resource "kubernetes_manifest" "argo_cd_sample_project" {
         local.argo_cd_oci_source == null ? [] : [local.argo_cd_oci_source],
       )
       destinations = [{
-        server    = local.argo_cd_sample_server
+        server    = local.argo_cd_server
         namespace = kubernetes_namespace_v1.argo_cd_sample[0].metadata[0].name
       }]
       clusterResourceBlacklist = [{ group = "*", kind = "*" }]
@@ -187,7 +169,7 @@ resource "kubernetes_manifest" "argo_cd_sample_application" {
     spec = merge({
       project = kubernetes_manifest.argo_cd_sample_project[0].manifest.metadata.name
       destination = {
-        server    = local.argo_cd_sample_server
+        server    = local.argo_cd_server
         namespace = kubernetes_namespace_v1.argo_cd_sample[0].metadata[0].name
       }
       syncPolicy = {
@@ -208,6 +190,6 @@ resource "kubernetes_manifest" "argo_cd_sample_application" {
   depends_on = [
     kubernetes_network_policy_v1.argo_cd_sample,
     kubernetes_role_binding_v1.argo_cd_sample,
-    kubernetes_secret_v1.argo_cd_sample_destination,
+    kubernetes_secret_v1.argo_cd_destination,
   ]
 }
