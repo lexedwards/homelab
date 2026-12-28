@@ -97,6 +97,40 @@ manifest, which may never have started. Require two matching fresh failure
 observations before considering correction. A missing, stale or neutral
 Check requires investigation. A Check alone does not authorise a write.
 
+### Prepare the Talos reporter
+
+Enable the Talos destination and verify the CSI platform first. Under
+separate approval, install a dedicated Checks-write GitHub App only on
+the private delivery repository. Give it no Contents write permission.
+Use a separate App and installation from the sample. Use a dedicated
+OpenBao record distinct from the sample and Gateway DNS credential.
+OpenBao grants access to the entire record, even for a single CSI field.
+
+Set `argo_cd_talos_reporter` in ignored runtime inputs. Copy the private
+repository slug, untagged image and chart repositories, chart digest,
+database hostname and ordered installation ID strings from the reviewed
+delivery policy. Omit `oci://` from the chart repository. Pin a tool image
+with Python 3.11 or later, OpenSSL and trusted CA certificates that the
+worker can pull. Set `key_path` to the dedicated KV-v2 data path. Keep the
+key itself out of OpenTofu. Leave `suspend` true.
+
+Review the saved plan. Existing sample reporter addresses move from index
+zero to `sample`. Stop if that replaces a sample resource or changes its
+permissions. Expect a separate `talos-reporter` namespace and account,
+outbound access only to DNS, the Kubernetes API and GitHub API, and a
+read-only CSI mount. Verify the account can get only the named Application
+in `argocd` and Deployment and Service in `talos`, and list Pods and
+ReplicaSets in `talos`. It must not read Secrets or patch workloads.
+
+After approved apply, use `argo_cd_talos_reporter_key_enrollment` to issue
+a short-lived writer for the exact record. Enrol the key as `private_key`
+through protected input. Under rollout approval, run a single Job from the
+suspended CronJob and compare its Check with the observed rollout before
+setting `suspend = false` in a separate plan. Keep promotion paused until
+authenticated reporting is qualified. To stop reporting, suspend the
+schedule and wait for active Jobs to finish. For rotation, verify a fresh
+Job with the replacement key before revoking the old key.
+
 ## Enrol the sample
 
 1. Complete the base install first. The sample plan needs the installed

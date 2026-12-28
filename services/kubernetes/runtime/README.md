@@ -32,6 +32,7 @@ Each feature is independently optional:
 | `argo_cd_talos_enabled` | [Allow the controller to reconcile Talos](../ARGO-CD.md#allow-the-talos-destination) in its existing namespace. Private delivery owns the AppProject and Application. |
 | `argo_cd_sample_release` | [Protected-ref delivery](../ARGO-CD.md#use-the-protected-release-ref) for the sample, using a reviewed chart pinned by OCI digest |
 | `argo_cd_sample_reporter` | [Outbound GitHub Checks reporter](../ARGO-CD.md#report-the-running-release), with its GitHub App key mounted through Secrets Store CSI |
+| `argo_cd_talos_reporter` | [Independent Talos reporter](../ARGO-CD.md#prepare-the-talos-reporter). Null omits it. The configured CronJob starts suspended by default. |
 
 Telemetry and private DNS need only the common API connection, not CSI/OpenBao
 workload integration. The secret platform accepts a nonempty reviewed worker
