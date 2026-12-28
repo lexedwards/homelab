@@ -38,6 +38,10 @@ resource "kubernetes_secret_v1" "argo_cd_destination" {
     namespaces       = join(",", local.argo_cd_namespaces)
     clusterResources = "false"
   }
+  depends_on = [
+    kubernetes_role_binding_v1.argo_cd_sample,
+    kubernetes_role_binding_v1.argo_cd_talos,
+  ]
 }
 
 resource "kubernetes_role_v1" "argo_cd_talos" {

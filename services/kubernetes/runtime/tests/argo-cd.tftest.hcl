@@ -112,9 +112,16 @@ run "talos_and_sample_share_one_cluster_registration" {
   assert {
     condition = (
       one(kubernetes_secret_v1.argo_cd_destination).data.namespaces == "argo-cd-sample,talos" &&
-      one(kubernetes_secret_v1.argo_cd_destination).data.server == "https://kubernetes.default.svc"
+      one(kubernetes_secret_v1.argo_cd_destination).data.server == "https://kubernetes.default.svc" &&
+      toset([for rule in one(kubernetes_role_v1.argo_cd_sample).rule :
+        "${one(rule.api_groups)}/${one(rule.resources)}:${join(",", sort(rule.verbs))}"
+        ]) == toset([
+        "apps/deployments:create,get,list,patch,watch", "/services:list,watch",
+        "apps/replicasets:get,list,watch", "/pods:get,list,watch",
+      ]) &&
+      one(kubernetes_manifest.argo_cd_sample_project[0].manifest.spec.namespaceResourceWhitelist).kind == "Deployment"
     )
-    error_message = "Both destinations must use one namespace-limited local cluster."
+    error_message = "The shared cache needs Service list/watch in the sample namespace without Service writes."
   }
 }
 
@@ -173,6 +180,7 @@ run "argo_cd_sample_reconciles_only_the_intended_workload" {
       one(kubernetes_manifest.argo_cd_sample_project[0].manifest.spec.namespaceResourceWhitelist).kind == "Deployment" &&
       kubernetes_role_binding_v1.argo_cd_sample[0].metadata[0].namespace == "argo-cd-sample" &&
       one(kubernetes_secret_v1.argo_cd_destination).data.namespaces == "argo-cd-sample" &&
+      alltrue([for rule in one(kubernetes_role_v1.argo_cd_sample).rule : !contains(rule.resources, "services")]) &&
       length(kubernetes_role_v1.argo_cd_talos) == 0
     )
     error_message = "The project and role binding must limit reconciliation to the private sample."

@@ -105,6 +105,14 @@ resource "kubernetes_role_v1" "argo_cd_sample" {
     resources  = ["pods"]
     verbs      = ["get", "list", "watch"]
   }
+  dynamic "rule" {
+    for_each = var.argo_cd_talos_enabled ? [true] : []
+    content {
+      api_groups = [""]
+      resources  = ["services"]
+      verbs      = ["list", "watch"]
+    }
+  }
 }
 
 resource "kubernetes_role_binding_v1" "argo_cd_sample" {

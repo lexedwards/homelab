@@ -61,8 +61,12 @@ With rollout approval, set `argo_cd_talos_enabled = true`. Review the
 saved runtime plan. Expect a Role and RoleBinding in `talos` and a new
 or updated credential-free registration for `https://kubernetes.default.svc`.
 Confirm `clusterResources` is `false` and the namespace list contains only
-`talos` and, if enabled, `argo-cd-sample`. Stop if the plan changes the
-sample's permissions or grants cluster-wide access.
+`talos` and, if enabled, `argo-cd-sample`. When both are enabled, expect
+only `list` and `watch` on Services added to the sample Role. The
+[Argo CD cache](https://github.com/argoproj/argo-cd/blob/v3.6.7/gitops-engine/pkg/cache/cluster.go#L1041-L1102)
+lists each permitted kind in every registered namespace. Asymmetric list
+access can stop both applications from reconciling. Stop if the plan
+grants Service writes in the sample or any cluster-wide access.
 
 After applying, check the `argocd-application-controller` service account
 in `argocd` can create and patch Deployments and Services in `talos`,
@@ -106,6 +110,9 @@ release. The project permits that one source, the in-cluster API and the
 `argo-cd-sample` namespace, and only the namespaced Deployment kind. The
 controller uses its mounted service account. The sample grant allows only
 Deployment writes and read access to Pods and ReplicaSets in that namespace.
+When Talos shares the registration, verify the controller can also list
+and watch Services here but cannot create or patch them. Confirm both
+Applications can refresh without cache or permission errors.
 Use this namespace only for the sample. The sample has no application
 credentials or listener, and its grant cannot write to another namespace.
 
