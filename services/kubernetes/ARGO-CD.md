@@ -48,6 +48,38 @@ belongs to the `argocd` HelmChart, then delete that Job alone. The Helm controll
 recreates it and keeps ownership of the release. Check the replacement Job and
 workloads before proceeding; an empty OpenTofu plan does not prove readiness.
 
+## Allow the Talos destination
+
+Complete the platform install and [Talos runtime setup](../talos/README.md)
+first. Confirm `resource.respectRBAC: strict` and check for other owners
+of the local cluster registration. Argo CD uses one cluster Secret per
+server. The runtime keeps the existing `argo-cd-sample` Secret name even
+when only Talos uses it. An existing sample plan should show a state
+address move without replacing that Secret.
+
+With rollout approval, set `argo_cd_talos_enabled = true`. Review the
+saved runtime plan. Expect a Role and RoleBinding in `talos` and a new
+or updated credential-free registration for `https://kubernetes.default.svc`.
+Confirm `clusterResources` is `false` and the namespace list contains only
+`talos` and, if enabled, `argo-cd-sample`. When both are enabled, expect
+only `list` and `watch` on Services added to the sample Role. The
+[Argo CD cache](https://github.com/argoproj/argo-cd/blob/v3.6.7/gitops-engine/pkg/cache/cluster.go#L1041-L1102)
+lists each permitted kind in every registered namespace. Asymmetric list
+access can stop both applications from reconciling. Stop if the plan
+grants Service writes in the sample or any cluster-wide access.
+
+After applying, check the `argocd-application-controller` service account
+in `argocd` can create and patch Deployments and Services in `talos`,
+observe Pods and ReplicaSets, and cannot delete workloads or read Secrets
+there. Deployment writes can run pods with namespace identities. Keep the
+controller and Application editors trusted. Enrol the restricted AppProject
+and Application separately from reviewed private delivery configuration.
+
+Before disabling this destination, pause sync, verify no operation is in
+progress and transfer or remove the private Application. Inspect the plan
+for removal of Talos access only. Keep the registration while the sample
+still uses it.
+
 ## Enrol the sample
 
 1. Complete the base install first. The sample plan needs the installed
@@ -78,6 +110,9 @@ release. The project permits that one source, the in-cluster API and the
 `argo-cd-sample` namespace, and only the namespaced Deployment kind. The
 controller uses its mounted service account. The sample grant allows only
 Deployment writes and read access to Pods and ReplicaSets in that namespace.
+When Talos shares the registration, verify the controller can also list
+and watch Services here but cannot create or patch them. Confirm both
+Applications can refresh without cache or permission errors.
 Use this namespace only for the sample. The sample has no application
 credentials or listener, and its grant cannot write to another namespace.
 
