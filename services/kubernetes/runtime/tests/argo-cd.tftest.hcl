@@ -44,6 +44,7 @@ run "argo_cd_leaves_the_cluster_unchanged_when_disabled" {
       length(kubernetes_manifest.argo_cd) == 0 &&
       length(kubernetes_secret_v1.argo_cd_destination) == 0 &&
       length(kubernetes_role_v1.argo_cd_talos) == 0 &&
+      length(kubernetes_manifest.argo_cd_reporter) == 0 &&
       length(kubernetes_role_binding_v1.argo_cd_talos) == 0
     )
     error_message = "The runtime must not install any Argo CD resources by default."
@@ -276,12 +277,95 @@ run "argo_cd_reporter_reads_only_the_sample_and_mounts_its_app_key" {
 
   assert {
     condition = (
-      kubernetes_manifest.argo_cd_reporter[0].manifest.spec.concurrencyPolicy == "Forbid" &&
+      kubernetes_manifest.argo_cd_reporter["sample"].manifest.spec.concurrencyPolicy == "Forbid" &&
       one([
-        for volume in kubernetes_manifest.argo_cd_reporter[0].manifest.spec.jobTemplate.spec.template.spec.volumes :
+        for volume in kubernetes_manifest.argo_cd_reporter["sample"].manifest.spec.jobTemplate.spec.template.spec.volumes :
         volume.csi.driver if volume.name == "github"
       ]) == "secrets-store.csi.k8s.io"
     )
     error_message = "Reporter jobs must serialize observations and mount the App key through CSI."
+  }
+}
+
+run "talos_reporter_has_an_independent_identity_and_private_destination" {
+  command = plan
+  variables {
+    cluster_api = {
+      kubeconfig_path = "/synthetic/kubeconfig"
+      api_host        = "https://api.example.invalid:6443"
+      ssh_user        = "operator"
+      workers         = ["only-worker"]
+    }
+    openbao_endpoint_file = abspath("./tests/openbao-endpoint.json")
+    secrets_platform = {
+      auth_mount   = "test-cluster"
+      api_audience = "synthetic-audience"
+      workers = {
+        only-worker = { node_uid = "synthetic-worker-uid", host_key = "ssh-ed25519 dGVzdA==" }
+      }
+    }
+    argo_cd_chart_archive  = "/synthetic/argo-cd.tgz"
+    argo_cd_talos_enabled  = true
+    argo_cd_sample_enabled = true
+    argo_cd_sample_release = {
+      chart_repository = "ghcr.io/example/chart"
+      chart_digest     = "sha256:${sha256("sample")}"
+      image_repository = "ghcr.io/example/image"
+    }
+    argo_cd_sample_reporter = {
+      image                  = "ghcr.io/example/tools@sha256:${sha256("tools")}"
+      github_app_id          = 101
+      github_installation_id = 102
+      key_path               = "kv/data/kubernetes/gitops-test"
+    }
+    argo_cd_talos_reporter = {
+      image                  = "ghcr.io/example/tools@sha256:${sha256("tools")}"
+      github_app_id          = 201
+      github_installation_id = 202
+      key_path               = "kv/data/kubernetes/talos-test"
+      github_repository      = "example/delivery"
+      chart_repository       = "ghcr.io/example/app/charts/app"
+      chart_digest           = "sha256:${sha256("chart")}"
+      image_repository       = "ghcr.io/example/app"
+      database_host          = "db.example.invalid"
+      installation_ids       = ["123", "456"]
+    }
+  }
+
+  assert {
+    condition = (
+      length(kubernetes_manifest.argo_cd_reporter) == 2 &&
+      one(output.argo_cd_talos_reporter_key_enrollment.secret_paths) == "kv/data/kubernetes/talos-test" &&
+      one(output.argo_cd_reporter_key_enrollment.secret_paths) == "kv/data/kubernetes/gitops-test" &&
+      one(kubernetes_role_binding_v1.argo_cd_reporter["talos-rollout"].subject).namespace == "talos-reporter" &&
+      kubernetes_role_v1.argo_cd_reporter["talos-rollout"].metadata[0].namespace == "talos" &&
+      one(one(kubernetes_role_v1.argo_cd_reporter["talos-application"].rule).resource_names) == "talos" &&
+      toset([for rule in kubernetes_role_v1.argo_cd_reporter["talos-rollout"].rule :
+        "${one(rule.resources)}:${join(",", rule.resource_names)}:${join(",", rule.verbs)}"
+      ]) == toset(["services:talos:get", "deployments:talos:get", "replicasets::list", "pods::list"])
+    )
+    error_message = "Each reporter needs a separate key, account and read-only rollout scope."
+  }
+
+  assert {
+    condition = (
+      kubernetes_manifest.argo_cd_reporter["talos"].manifest.spec.suspend &&
+      kubernetes_manifest.argo_cd_reporter["talos"].manifest.spec.concurrencyPolicy == "Forbid" &&
+      kubernetes_manifest.argo_cd_reporter_network["talos"].manifest.metadata.namespace == "talos-reporter" &&
+      { for setting in one(kubernetes_manifest.argo_cd_reporter["talos"].manifest.spec.jobTemplate.spec.template.spec.containers).env :
+        setting.name => setting.value
+        } == {
+        GITOPS_APPLICATION            = "talos"
+        GITOPS_CHART_DIGEST           = var.argo_cd_talos_reporter.chart_digest
+        GITOPS_CHART_REPOSITORY       = "oci://ghcr.io/example/app/charts/app"
+        GITOPS_GITHUB_APP_ID          = "201"
+        GITOPS_GITHUB_APP_KEY_FILE    = "/run/gitops/github-app.pem"
+        GITOPS_GITHUB_INSTALLATION_ID = "202"
+        GITOPS_GITHUB_REPOSITORY      = "example/delivery"
+        GITOPS_HELM_VALUES            = jsonencode({ databaseHost = "db.example.invalid", installationIds = ["123", "456"] })
+        GITOPS_IMAGE_REPOSITORY       = "ghcr.io/example/app"
+      }
+    )
+    error_message = "Talos must start suspended and bind the private policy and Checks installation."
   }
 }

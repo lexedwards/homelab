@@ -118,3 +118,17 @@
 #   github_installation_id =
 #   key_path               =
 # }
+# argo_cd_talos_reporter = null
+# argo_cd_talos_reporter = {
+#   image                  =
+#   github_app_id          =
+#   github_installation_id =
+#   key_path               =
+#   github_repository      =
+#   chart_repository       =
+#   chart_digest           =
+#   image_repository       =
+#   database_host          =
+#   installation_ids       = []
+#   suspend                = true
+# }
