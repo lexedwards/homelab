@@ -20,6 +20,38 @@ memberships, owners, grants and actual clients separately before adoption.
 Never infer the operator name from the original snippet. Do not use creation
 flags to repair a failed check.
 
+### Existing n8n administrator
+
+For the pre-Talos deployment with a separately verified **administrator**,
+use this read-only check instead of `operator.sql` and `service.sql` for
+n8n. Never use this profile to create roles or relax a failed check on a
+monitor-only installation.
+
+```bash
+sudo -u postgres psql -Xw -h /var/run/postgresql -d n8n \
+  -v operator='<verified-administrator>' -f adopt-n8n.sql
+```
+
+Confirm the login independently over verified TLS and compare it with the
+single-host maintenance rule. The administrator has `CREATEDB`, `CREATEROLE`,
+`pg_monitor` and explicit administration and `SET ROLE` access to n8n and
+its plugin. Treat this identity as capable of taking control of n8n.
+Do not copy that arrangement to new services. An unexpected grantor, role,
+membership option or database grant stops adoption. Check this profile before
+adding other plugins. It expects only the built-in monitoring hierarchy, no
+non-owner grants on `template1`, and only operator, plugin and Alloy `CONNECT`
+and public temporary-table access on `postgres`.
+
+The n8n database owner controls `public` through `pg_database_owner`.
+The check permits `PUBLIC USAGE` on this schema only with owner-only database
+access. It rejects public creation and additional table or column grants.
+It does not review function bodies, other schemas, HBA or firewall rules.
+Review those separately. The check always rolls back and makes no changes.
+Run `bash rehearse-adoption.sh` to test the historical grants and rejection
+cases in an isolated PostgreSQL 19 container.
+
+### Telemetry and new installations
+
 For an existing Alloy login check `CONNECT` on `postgres` and `EXECUTE`
 on `pg_catalog.pg_ls_waldir()` with `has_database_privilege` and
 `has_function_privilege`. A previous public revocation can prevent new
