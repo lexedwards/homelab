@@ -222,10 +222,14 @@ def application_target(config, app):
         deployment = {"group": "apps", "kind": "Deployment", "name": config.name}
         initiator = request["initiatedBy"]
         require(initiator["automated"] is True and not initiator.get("username")
-                and operation.get("sources") == config.sources
-                and selected in ([deployment], [dict(deployment, namespace=config.name)]))
+                and operation.get("sources") == config.sources)
+        normalized = [dict({"namespace": config.name, "group": ""}, **entry) for entry in selected]
+        deployment["namespace"] = config.name
+        service = {"namespace": "talos", "group": "", "kind": "Service", "name": "talos"}
+        require(normalized == [deployment] or (config.name == "talos" and
+                normalized in ([deployment, service], [service, deployment])))
     resources = result["resources"]
-    if config.name == "talos" and not selected:
+    if config.name == "talos" and len(selected) != 1:
         [service] = [r for r in resources if r["kind"] == "Service"]
         require(not service.get("group") and service["version"] == "v1" and service["name"] == "talos"
                 and service["namespace"] == "talos" and service["status"] == "Synced"
@@ -248,13 +252,35 @@ def controller(meta, api_version, kind):
     return reference["uid"], reference["name"]
 
 
+def talos_runtime(config, spec, container):
+    require(spec["serviceAccountName"] == "talos-runtime" and spec["automountServiceAccountToken"] is False
+            and not container.get("command") and not container.get("args") and not container.get("envFrom"))
+    [port] = container["ports"]
+    require(port["name"] == "http" and port["containerPort"] == 8080 and port.get("protocol", "TCP") == "TCP")
+    probe = container["readinessProbe"]
+    require(dict({"scheme": "HTTP"}, **probe["httpGet"]) == {"scheme": "HTTP", "path": "/readyz", "port": "http"}
+            and probe["periodSeconds"] == 5 and probe["timeoutSeconds"] == 2 and probe["failureThreshold"] == 1
+            and probe.get("successThreshold", 1) == 1 and not probe.get("initialDelaySeconds"))
+    values = config.sources[0]["helm"]["valuesObject"]
+    expected = {
+        "TALOS_INSTALLATIONS": ",".join(values["installationIds"]),
+        "TALOS_DATABASE_URL": f"postgres://talos@{values['databaseHost']}:5432/talos?sslrootcert=/run/talos/ca.pem",
+        "TALOS_LISTEN": "0.0.0.0:8080",
+        "TALOS_DATABASE_PASSWORD_FILE": "/run/talos/database-password",
+        "TALOS_WEBHOOK_SECRET_FILE": "/run/talos/webhook-secret",
+    }
+    settings = [e for e in container["env"] if e["name"].startswith("TALOS_")]
+    require(len(settings) == len(expected) and {e["name"]: e["value"] for e in settings} == expected)
+    require(container["volumeMounts"] == [{"name": "files", "mountPath": "/run/talos", "readOnly": True}]
+            and spec["volumes"] == [{"name": "files", "csi": {"driver": "secrets-store.csi.k8s.io",
+                "readOnly": True, "volumeAttributes": {"secretProviderClass": "talos-files"}}}])
+
+
 def one_image(config, spec):
     [container] = spec["containers"]
     require(not spec.get("initContainers") and not spec.get("ephemeralContainers") and container["name"] == config.container)
     if config.name == "talos":
-        require(spec["serviceAccountName"] == "talos-runtime" and spec["automountServiceAccountToken"] is False)
-        [port] = container["ports"]
-        require(port["name"] == "http" and port["containerPort"] == 8080 and port.get("protocol", "TCP") == "TCP")
+        talos_runtime(config, spec, container)
     return container["image"]
 
 

@@ -722,6 +722,20 @@ class TalosReporterTest(ReporterFixture):
                      self.pod["spec"]):
             spec.update(serviceAccountName="talos-runtime", automountServiceAccountToken=False)
             spec["containers"][0]["ports"] = [{"name": "http", "containerPort": 8080, "protocol": "TCP"}]
+            spec["containers"][0]["readinessProbe"] = {
+                "httpGet": {"path": "/readyz", "port": "http", "scheme": "HTTP"},
+                "periodSeconds": 5, "timeoutSeconds": 2, "failureThreshold": 1, "successThreshold": 1,
+            }
+            spec["containers"][0]["env"] = [
+                {"name": "TALOS_INSTALLATIONS", "value": "123"},
+                {"name": "TALOS_DATABASE_URL", "value": "postgres://talos@db.example.invalid:5432/talos?sslrootcert=/run/talos/ca.pem"},
+                {"name": "TALOS_LISTEN", "value": "0.0.0.0:8080"},
+                {"name": "TALOS_DATABASE_PASSWORD_FILE", "value": "/run/talos/database-password"},
+                {"name": "TALOS_WEBHOOK_SECRET_FILE", "value": "/run/talos/webhook-secret"},
+            ]
+            spec["containers"][0]["volumeMounts"] = [{"name": "files", "mountPath": "/run/talos", "readOnly": True}]
+            spec["volumes"] = [{"name": "files", "csi": {"driver": "secrets-store.csi.k8s.io",
+                                "readOnly": True, "volumeAttributes": {"secretProviderClass": "talos-files"}}}]
         status = self.app["status"]
         self.result = status["operationState"]["syncResult"]
         for target in self.app["spec"], status["sync"]["comparedTo"], self.result:
@@ -763,6 +777,13 @@ class TalosReporterTest(ReporterFixture):
             lambda: self.result["sources"][0]["helm"].update(valuesObject={}),
             lambda: self.result["revisions"].reverse(),
             lambda: self.pod["spec"].update(serviceAccountName="default"),
+            lambda: self.pod["spec"]["containers"][0].pop("readinessProbe"),
+            lambda: self.pod["spec"]["containers"][0]["readinessProbe"]["httpGet"].update(path="/livez"),
+            lambda: self.pod["spec"]["containers"][0]["readinessProbe"]["httpGet"].update(host="other"),
+            lambda: self.pod["spec"]["containers"][0]["env"][0].update(value="456"),
+            lambda: self.rs["spec"]["template"]["spec"]["containers"][0]["env"][1].update(value="postgres://other"),
+            lambda: self.deployment["spec"]["template"]["spec"]["containers"][0].update(command=["other"]),
+            lambda: self.pod["spec"]["volumes"][0]["csi"]["volumeAttributes"].update(secretProviderClass="other"),
             lambda: self.pod["spec"]["containers"][0]["ports"][0].update(containerPort=8081),
             lambda: self.pod["metadata"]["labels"].pop("app.kubernetes.io/name"),
             lambda: self.pod["metadata"]["ownerReferences"][0].update(uid=UIDS[1]),
@@ -774,6 +795,26 @@ class TalosReporterTest(ReporterFixture):
                 change()
                 self.assertEqual(self.run_report(), "inconclusive")
                 self.assert_no_check_write()
+
+    def test_automated_self_heal_requires_matching_resources_and_image_evidence(self):
+        operation = self.app["status"]["operationState"]["operation"]
+        operation["initiatedBy"] = {"automated": True}
+        deployment = {"group": "apps", "kind": "Deployment", "name": "talos"}
+        service = {"kind": "Service", "name": "talos"}
+        sync = operation["sync"]
+        sync.update(sources=self.result["sources"], resources=[deployment, service])
+        self.assertEqual(self.run_report(), "success")
+        sync["resources"] = [dict(service, group="", namespace="talos"), deployment]
+        self.result["resources"].reverse()
+        self.assertEqual(self.run_report(), "success")
+        sync["resources"] = [service]
+        self.assertEqual(self.run_report(), "inconclusive")
+        sync["resources"] = [deployment, service]
+        self.result["resources"].pop()
+        self.assertEqual(self.run_report(), "inconclusive")
+        sync["resources"] = [deployment]
+        self.now = NEXT
+        self.assertEqual(self.run_report(), "success")
 
     def test_only_repeated_deadline_failure_establishes_continuity(self):
         self.app["status"]["health"]["status"] = "Degraded"
