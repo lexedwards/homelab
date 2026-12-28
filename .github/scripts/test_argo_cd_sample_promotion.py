@@ -195,6 +195,26 @@ def rollout_check(sha, digest, check_id, conclusion, *, observed=-20, previous=N
     }
 
 
+class PrivateReporter(unittest.TestCase):
+    def test_talos_check_requires_its_own_application_and_external_id(self):
+        run = rollout_check(RELEASE_SHA, DIGEST, 23, "success")
+        run["name"] = "talos-rollout"
+        run["external_id"] = f"talos:{RELEASE_SHA}"
+        reader = unittest.mock.Mock()
+        reader.get.return_value = {"check_runs": [run]}
+        release = promotion.Release(RELEASE_SHA, DIGEST, FAILED_SOURCE, None, [], True, None)
+        producer = promotion.Producer("example/app", "ci.yml", IMAGE)
+        reporter = promotion.Reporter(REPORTER_APP_ID, CHART_DIGEST, application="talos")
+        with self.assertRaises(promotion.Rejected):
+            reporter.check(reader, "example/delivery", producer, release)
+        run["output"]["text"] = run["output"]["text"].replace("argo-cd-sample", "talos")
+        self.assertTrue(reporter.check(reader, "example/delivery", producer, release).healthy)
+        self.assertIn("check_name=talos-rollout&", reader.get.call_args.args[0])
+        run["external_id"] = f"argo-cd-sample:{RELEASE_SHA}"
+        with self.assertRaises(promotion.Rejected):
+            reporter.check(reader, "example/delivery", producer, release)
+
+
 class RecoveryGitHub(GitHubFixture):
     def __init__(self):
         super().__init__()

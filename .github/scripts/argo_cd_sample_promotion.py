@@ -174,13 +174,16 @@ class RolloutCheck:
 class Reporter:
     app_id: int
     chart_digest: str
+    application: str = APPLICATION
 
     def __post_init__(self):
         require(type(self.app_id) is int and 0 < self.app_id < 10**20, "Set the reviewed numeric reporter App ID.")
         validate(DIGEST, self.chart_digest, "Set the reviewed reporter chart digest.")
+        require(self.application in (APPLICATION, "talos"), "Unsupported rollout application.")
 
     def check(self, github, target, producer, release):
-        route = (f"repos/{target}/commits/{release.sha}/check-runs?check_name={CHECK}"
+        name = CHECK if self.application == APPLICATION else "talos-rollout"
+        route = (f"repos/{target}/commits/{release.sha}/check-runs?check_name={name}"
                  f"&app_id={self.app_id}&filter=all&per_page=100")
         owned = []
         for page in range(1, 11):
@@ -193,7 +196,7 @@ class Reporter:
                 require(isinstance(app, dict) and type(app.get("id")) is int, "Malformed Check Run App identity.")
                 if app["id"] == self.app_id:
                     require(isinstance(run.get("name"), str), "Malformed owned reporter Check Run name.")
-                    if run["name"] == CHECK:
+                    if run["name"] == name:
                         owned.append(run)
             if len(runs) < 100:
                 break
@@ -203,7 +206,7 @@ class Reporter:
         if not owned:
             return None
         run, = owned
-        require(run.get("head_sha") == release.sha and run.get("external_id") == f"{APPLICATION}:{release.sha}"
+        require(run.get("head_sha") == release.sha and run.get("external_id") == f"{self.application}:{release.sha}"
                  and run.get("status") == "completed" and type(run.get("id")) is int and run["id"] > 0
                  and run.get("conclusion") in ("success", "failure", "neutral"),
                  "Malformed owned reporter Check Run.")
@@ -216,7 +219,7 @@ class Reporter:
         except (ValueError, RecursionError):
             raise Rejected("Malformed reporter evidence JSON.") from None
         identity = {
-            "schema": 1, "application": APPLICATION, "release_sha": release.sha, "chart_digest": self.chart_digest,
+            "schema": 1, "application": self.application, "release_sha": release.sha, "chart_digest": self.chart_digest,
             "image_repository": producer.image, "image_digest": release.digest, "conclusion": run["conclusion"],
             "reason": "RunningManifestVerified" if run["conclusion"] == "success" else "ProgressDeadlineExceeded",
         }

@@ -6,7 +6,8 @@ import unittest
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
-from private_release import Producer, Rejected, verify
+from argo_cd_sample_promotion import Build, Release
+from private_release import Producer, Rejected, verify, verify_pinned
 
 
 REPO = "example/receiver"
@@ -43,6 +44,7 @@ class GitHub:
         self.review = dict(commit_id="b" * 40, user={"login": "owner"}, state="COMMENTED",
                            body="Looks good!", submitted_at="2026-01-01T10:00:00Z")
         self.tip = SHA
+        self.ancestry = "ahead"
 
     def head(self, repo, branch):
         return self.tip
@@ -50,6 +52,7 @@ class GitHub:
     def get(self, path, reason):
         route = path.split("?")[0].removeprefix(f"repos/{REPO}/")
         return {
+            f"compare/{SHA}...{self.tip}": {"status": self.ancestry},
             "actions/workflows/ci.yml/runs": {"total_count": 1, "workflow_runs": [self.run]},
             "actions/runs/123": self.run,
             "actions/runs/123/attempts/2/jobs": {"total_count": len(self.jobs), "jobs": self.jobs},
@@ -91,14 +94,29 @@ class PrivateRelease(unittest.TestCase):
                  subject=[image], predicate=self.sbom),
         ]
 
-    def check(self, *, signing_key=None):
+    def check(self, *, signing_key=None, pinned=None):
         raw = json.dumps(self.bundle).encode()
         layers = []
         for name, payload in [("release.json", raw), ("release.sig", (signing_key or self.key).sign(raw))]:
             layers.append(self.registry.store(IMAGE, payload) | {"annotations": {"org.opencontainers.image.title": name}})
         self.registry.objects[f"{IMAGE}:evidence-123-2"] = json.dumps({"layers": layers}).encode()
-        return verify(self.github, self.registry, PRODUCER, 17, "owner", CHART,
-                      self.key.public_key(), Path(os.environ["SPDX_SCHEMA"]))
+        args = (self.github, self.registry, PRODUCER, 17, "owner", CHART,
+                self.key.public_key(), Path(os.environ["SPDX_SCHEMA"]))
+        return verify(*args) if pinned is None else verify_pinned(*args, pinned)
+
+    def test_historical_release_is_not_a_new_candidate(self):
+        self.github.tip = "f"*40
+        release = Release("d"*40, self.image, SHA, Build(SHA, 123, 2), [], True, None)
+        self.assertEqual(self.check(pinned=release)["image"], self.image)
+        with self.assertRaises(Rejected):
+            self.check()
+        for field, bad in (("signed", False), ("digest", self.chart), ("build", Build(SHA, 123, 1)),
+                           ("source", "e"*40)):
+            with self.subTest(field=field), self.assertRaises(Rejected):
+                self.check(pinned=Release(**(vars(release) | {field: bad})))
+        self.github.ancestry = "diverged"
+        with self.assertRaises(Rejected):
+            self.check(pinned=release)
 
     def test_verified_image_and_chart_are_distinct_outputs(self):
         self.assertEqual(self.check(), dict(sha=SHA, run=123, attempt=2, image=self.image, chart=self.chart))
