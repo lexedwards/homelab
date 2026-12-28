@@ -4,7 +4,7 @@ import unittest
 from unittest.mock import Mock, patch
 
 from argo_cd_sample_promotion import Build, Producer, Rejected
-from private_pin import DeliveryReader, Destination, promote
+from private_pin import DeliveryReader, Destination, correct, promote
 
 
 PRODUCER = Producer("example/app", "build.yml", "ghcr.io/example/app")
@@ -37,14 +37,18 @@ class Delivery(DeliveryReader):
         self.ancestry = "ahead"
         self.main = TARGET.main
         self.writes = []
+        self.history = {}
 
     def head(self, repo, branch):
         return {"main": self.main, "release-pins": self.tip}[branch]
 
     def get(self, route, reason):
+        for sha, past in self.history.items():
+            if sha in route and "/compare/" not in route:
+                return past.get(route, reason)
         if route == f"repos/example/delivery/compare/{TARGET.seed}...{self.tip}?per_page=1":
             return {"status": self.ancestry}
-        tree, blob = "f" * 40, "0" * 40
+        tree, blob = self.tip, self.tip
         return {
             f"commits/{self.tip}": dict(sha=self.tip, tree={"sha": tree}, message=self.message,
                 parents=self.parents, verification=dict(verified=self.signed, reason="valid")),
@@ -84,7 +88,7 @@ class Transaction(unittest.TestCase):
         self.mint = Mock(return_value=self.delivery)
 
     def graphql(self, args, reason, *, token, input):
-        self.assertEqual(json.loads(input)["variables"], {"owner": "example", "name": "delivery", "oid": CHILD})
+        self.assertEqual(json.loads(input)["variables"], {"owner": "example", "name": "delivery", "oid": self.delivery.tip})
         return json.dumps({"data": {"repository": {"object": self.delivery.identity}}, "errors": self.delivery.errors})
 
     def promote(self):
@@ -104,6 +108,49 @@ class Transaction(unittest.TestCase):
         with self.assertRaises(Rejected):
             self.promote()
         self.mint.assert_called_once()
+
+    def test_one_correction_restores_signed_parent_and_blocks_replay(self):
+        self.promote()
+        self.delivery.history[TARGET.seed] = Delivery()
+        self.delivery.identity["oid"] = CHILD
+        failed = TARGET.inspect(self.delivery, PRODUCER, CHILD)
+        prior = TARGET.revision(self.delivery, PRODUCER, TARGET.seed)
+        original = self.source.get.side_effect
+        self.source.get.side_effect = lambda route, reason: (
+            {"total_count": 1, "workflow_runs": [dict(self.run, id=41, run_attempt=1, head_sha=prior.source)]}
+            if f"head_sha={prior.source}" in route else original(route, reason)
+        )
+        restored = "7"*40
+
+        def commit(change):
+            self.delivery.conditional_commit(change)
+            self.delivery.tip = self.delivery.identity["oid"] = restored
+            return restored
+
+        mint = Mock(return_value=Mock(conditional_commit=commit))
+
+        def recover():
+            return correct(self.delivery, self.source, mint, TARGET, PRODUCER, failed, prior, self.authorize)
+
+        self.authorize.return_value = False
+        with self.assertRaises(Rejected):
+            recover()
+        mint.assert_not_called()
+        self.authorize.return_value = True
+        self.run["run_attempt"] = 3
+        with self.assertRaises(Rejected):
+            recover()
+        mint.assert_not_called()
+        self.run["run_attempt"] = 2
+        self.assertEqual(recover(), restored)
+        written = TARGET.inspect(self.delivery, PRODUCER, restored)
+        self.assertEqual((written.digest, written.rejected_source), (OLD, BUILD.sha))
+        self.assertEqual(written.parents, [CHILD])
+        with self.assertRaises(Rejected):
+            recover()
+        with self.assertRaises(Rejected):
+            promote(self.delivery, self.source, mint, TARGET, PRODUCER, restored, BUILD, NEW, self.authorize)
+        mint.assert_called_once()
 
     def test_reject_before_mint(self):
         for obj, field, value in [

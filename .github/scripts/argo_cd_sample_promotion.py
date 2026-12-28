@@ -320,7 +320,7 @@ def successful_build(github, producer, source_sha):
     return Build(source_sha, run["id"], run["run_attempt"])
 
 
-def release_state(github, target, producer, head, *, pin=PIN, expected_message=None):
+def release_state(github, target, producer, head, *, pin=PIN, expected_message=None, restore=RESTORE):
     reason = "Unexpected release-pins commit, tree or digest file."
     base = f"repos/{target}/git"
     commit = github.get(f"{base}/commits/{head}", reason)
@@ -367,7 +367,7 @@ def release_state(github, target, producer, head, *, pin=PIN, expected_message=N
     require(isinstance(commit["parents"], list), reason)
     parents = [validate(SHA, item["sha"], reason) for item in commit["parents"]]
     rejected = None
-    if message.splitlines()[0] == RESTORE or any(line.startswith("Recovery-") for line in trailers):
+    if message.splitlines()[0] == restore or any(line.startswith("Recovery-") for line in trailers):
         reason = "Unexpected correction metadata or parent; use manual recovery."
         for key in ("Failed-Release", "Rejected-Source", "Restored-Release"):
             values = [line.split(": ", 1)[1] for line in trailers if line.startswith(f"Recovery-{key}: ")]
@@ -377,7 +377,7 @@ def release_state(github, target, producer, head, *, pin=PIN, expected_message=N
                 require(parents == [value], reason)
             elif key == "Rejected-Source":
                 rejected = value
-        require(message.splitlines()[0] == RESTORE and build is not None and signed, reason)
+        require(message.splitlines()[0] == restore and build is not None and signed, reason)
     return Release(head, digest, source, build, parents, signed, rejected)
 
 
