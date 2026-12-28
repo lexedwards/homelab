@@ -47,7 +47,7 @@ jobs:
               echo "Unexpected success: $*" >&2
               exit 1
             fi
-            grep -E 'FATAL: +permission denied for database|ERROR: +42501: +permission denied (to alter role|for (table|schema))' "$PGHOST/error"
+            grep -E 'FATAL: +permission denied for database|ERROR: +42501: +permission denied (to alter role|for (table|schema|function))' "$PGHOST/error"
           }
 
           sql -U postgres -d postgres -f config/n8n-roles.sql
@@ -70,3 +70,8 @@ jobs:
           denied -U talos_observer -d talos -c 'SET default_transaction_read_only = off' -c 'CREATE TABLE public.unwanted (id int)'
           denied -U talos_observer -d n8n -c 'SELECT 1'
           denied -U openbao_talos -d postgres -c 'ALTER ROLE talos_observer PASSWORD NULL'
+          for operation in 'lo_create(0)' 'lo_creat(0)' "lo_from_bytea(0, 'test'::bytea)"; do
+            probe="BEGIN READ WRITE; SELECT pg_catalog.$operation; ROLLBACK"
+            sql -U talos -d talos -c "$probe"
+            denied -U talos_observer -d talos -c "$probe"
+          done

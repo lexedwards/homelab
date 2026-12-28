@@ -389,7 +389,11 @@ application tables or permission to create objects in `public`.
    SSH and reconcile [the HBA rules](infrastructure/config/pg_hba.conf.tftpl)
    before `sameuser`. Keep the observer deny rule after its allowlist.
    Check `pg_hba_file_rules` for errors and reload under approval.
-2. Run once after approval:
+2. Check for other clients that rely on large-object creation in `talos`.
+   Enrollment removes public execution of `lo_create`, `lo_creat` and
+   `lo_from_bytea` in this database and grants it to the workload owner.
+   The observer's read-only default alone cannot prevent those writes.
+   Run once after approval:
 
    ```bash
    sudo -u postgres psql -X -d talos --file=/usr/local/share/homelab-postgresql/talos-observer.sql

@@ -14,6 +14,12 @@ BEGIN
 END
 $$;
 
+-- Large objects do not require CREATE on a schema.
+REVOKE EXECUTE ON FUNCTION pg_catalog.lo_create(oid), pg_catalog.lo_creat(integer),
+    pg_catalog.lo_from_bytea(oid, bytea) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION pg_catalog.lo_create(oid), pg_catalog.lo_creat(integer),
+    pg_catalog.lo_from_bytea(oid, bytea) TO talos;
+
 CREATE ROLE talos_observer LOGIN CONNECTION LIMIT 2 PASSWORD NULL;
 ALTER ROLE talos_observer SET default_transaction_read_only = on;
 ALTER ROLE talos_observer SET search_path = pg_catalog;
