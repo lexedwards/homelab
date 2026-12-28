@@ -37,7 +37,10 @@ single-host maintenance rule. The administrator has `CREATEDB`, `CREATEROLE`,
 `pg_monitor` and explicit administration and `SET ROLE` access to n8n and
 its plugin. Treat this identity as capable of taking control of n8n.
 Do not copy that arrangement to new services. An unexpected grantor, role,
-membership option or database grant stops adoption.
+membership option or database grant stops adoption. Check this profile before
+adding other plugins. It expects only the built-in monitoring hierarchy, no
+non-owner grants on `template1`, and only operator, plugin and Alloy `CONNECT`
+and public temporary-table access on `postgres`.
 
 The n8n database owner controls `public` through `pg_database_owner`.
 The check permits `PUBLIC USAGE` on this schema only with owner-only database

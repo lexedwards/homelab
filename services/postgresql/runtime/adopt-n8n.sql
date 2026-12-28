@@ -11,6 +11,9 @@ DECLARE
     plugin oid := 'openbao_n8n'::regrole;
     db_owner oid := 'pg_database_owner'::regrole;
     admin_id oid := 'postgres'::regrole;
+    monitor oid := 'pg_monitor'::regrole;
+    readers oid[] := ARRAY['pg_read_all_settings'::regrole, 'pg_read_all_stats'::regrole,
+                           'pg_stat_scan_tables'::regrole];
 BEGIN
     SELECT oid INTO STRICT operator_id FROM pg_roles WHERE rolname = login;
     IF current_database() <> 'n8n' OR login !~ '^[a-z][a-z0-9_]{0,62}$'
@@ -26,15 +29,18 @@ BEGIN
     IF EXISTS (
         WITH expected(roleid, member, grantor, admin_option, inherit_option, set_option) AS (
             VALUES
-                ('pg_monitor'::regrole::oid, operator_id, admin_id, false, true, true),
+                (monitor, operator_id, admin_id, false, true, true),
                 (app, operator_id, admin_id, true, false, false),
                 (app, operator_id, operator_id, false, false, true),
                 (plugin, operator_id, admin_id, true, false, false),
                 (plugin, operator_id, operator_id, false, false, true),
                 (app, plugin, operator_id, true, false, false)
+            UNION ALL
+            SELECT unnest(readers), monitor, admin_id, false, true, true
         ), actual AS (
             SELECT roleid, member, grantor, admin_option, inherit_option, set_option
-            FROM pg_auth_members WHERE member IN (operator_id, app, plugin)
+            FROM pg_auth_members WHERE member IN (operator_id, app, plugin, monitor)
+               OR member = ANY(readers)
                OR roleid IN (operator_id, app, plugin)
         )
         (TABLE expected EXCEPT TABLE actual) UNION ALL (TABLE actual EXCEPT TABLE expected)
@@ -44,8 +50,13 @@ BEGIN
 
     IF NOT has_database_privilege(operator_id, 'postgres', 'CONNECT')
         OR NOT has_database_privilege(plugin, 'postgres', 'CONNECT')
+        OR EXISTS (SELECT FROM pg_database d, aclexplode(coalesce(datacl, acldefault('d', datdba)))
+            WHERE datname IN ('postgres', 'template1') AND grantee <> datdba
+              AND NOT (datname = 'postgres' AND NOT is_grantable AND (
+                  (grantee = 0 AND privilege_type = 'TEMPORARY') OR
+                  (grantee IN (operator_id, plugin, 'alloy'::regrole) AND privilege_type = 'CONNECT'))))
         OR EXISTS (SELECT FROM pg_database WHERE datname IN ('postgres', 'template1')
-            AND has_database_privilege(app, oid, 'CONNECT'))
+            AND datdba <> admin_id)
         OR NOT EXISTS (SELECT FROM pg_database WHERE datname = 'n8n'
             AND datdba = app AND datacl IS NOT NULL AND datallowconn)
         OR EXISTS (SELECT FROM pg_database, aclexplode(datacl)
