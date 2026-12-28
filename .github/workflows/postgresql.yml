@@ -50,8 +50,15 @@ jobs:
             grep -E 'FATAL: +permission denied for database|ERROR: +42501: +permission denied (to alter role|for (table|schema|function))' "$PGHOST/error"
           }
 
-          sql -U postgres -d postgres -f config/n8n-roles.sql
-          sql -U postgres -d postgres -f config/talos-roles.sql
+          enroll() { sql -U postgres -d postgres "$@"; }
+          enroll -v operator=test_monitor -v fresh=true -f ../runtime/operator.sql
+          enroll -v operator=test_monitor -v fresh=false -f ../runtime/operator.sql
+          enroll -f ../runtime/telemetry.sql -f ../runtime/telemetry.sql
+          sql -U alloy -d postgres -c 'SELECT count(*) FROM pg_ls_waldir()'
+          for app in n8n talos; do
+            enroll -v app="$app" -v create_missing=true -f ../runtime/service.sql
+            enroll -v app="$app" -v create_missing=false -f ../runtime/service.sql
+          done
           sql -U talos -d talos -c 'CREATE TABLE public.migration_probe (id bigint PRIMARY KEY)'
           sql -U n8n -d n8n -c 'SELECT 1'
           sql -U openbao_talos -d postgres -c 'ALTER ROLE talos PASSWORD NULL'
@@ -62,7 +69,8 @@ jobs:
           denied -U openbao_n8n -d postgres -c 'ALTER ROLE talos PASSWORD NULL'
 
           sql -U talos -d talos -c 'CREATE TABLE public._sqlx_migrations (version bigint, success boolean, checksum bytea, description text)'
-          sql -U postgres -d talos -f config/talos-observer.sql
+          enroll -f ../runtime/observer.sql -f ../runtime/observer.sql
+          enroll -v app=talos -v create_missing=false -f ../runtime/service.sql
           sql -U talos_observer -d talos -c 'SELECT version, success, checksum FROM public._sqlx_migrations'
           denied -U talos_observer -d talos -c 'SELECT description FROM public._sqlx_migrations'
           denied -U talos_observer -d talos -c 'SELECT * FROM public.migration_probe'

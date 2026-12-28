@@ -50,7 +50,8 @@
 # operator_source_cidr =
 
 # Optional
-# talos_observer_sources = []
+# Existing pre-Talos VM only. Verify an unchanged snippet before adopting.
+# retain_pre_talos_bootstrap = false
 
 # -----------------------------------------------------------------------------
 # Backup

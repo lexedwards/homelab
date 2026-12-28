@@ -78,9 +78,12 @@ access. Inspect other schemas, functions and grants separately.
    match order restore the original atomically and stop.
 3. Under approval, run `SELECT pg_reload_conf()` and check the server log
    and `pg_conf_load_time()` for acceptance. A true return only signals
-   delivery. Verify fresh local peer and Alloy access, operator and plugin
-   TLS, successful application logins and denial of cross-database, non-TLS
-   and unlisted sources. Check each enabled observer restriction.
+   delivery. Immediately verify fresh local peer and Alloy access and all
+   previously enrolled operator, plugin and application logins. New logins
+   without credentials must still fail. Keep workloads paused. Complete
+   approved credential enrollment, then verify each new login over TLS,
+   denial of cross-database, non-TLS and unlisted sources, and all enabled
+   observer restrictions before accepting the change.
 4. On any failure restore the original file atomically, validate again,
    reload and repeat the previous fresh connection checks. Stop new intake.
    Reload does not disconnect sessions. Inventory unexpected sessions and
