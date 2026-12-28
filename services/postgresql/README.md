@@ -327,7 +327,8 @@ approval before disruption, account changes, reset, replacement or loss.
 On a fresh cluster, follow [runtime enrollment][runtime]. Enroll the operator
 first, then telemetry. Install [access][access] for these two identities and
 verify recovery before creating application roles. Enroll n8n separately and
-include its verified sources before connecting OpenBao. Existing guests use
+include its verified sources before connecting OpenBao. Recheck existing
+clients after reload and test new logins when credentials are ready. Existing guests use
 [adoption](#adopt-an-existing-server) instead.
 
 - The named operator login for remote diagnostics has
@@ -387,7 +388,8 @@ OpenTofu, cloud-init, Git, command arguments or logs.
 2. Under approval run [runtime enrollment][runtime] with `app=talos`
    and `create_missing=true`. Verify again with creation disabled.
 3. Follow [access installation][access] with the existing clients plus
-   `--talos` for each verified source.
+   `--talos` for each verified source. Recheck existing clients immediately.
+   Verify new logins after step 4.
 
    Both logins start without passwords. If enrollment stops, inspect
    roles, grants and the database's `datallowconn` before continuing.
@@ -428,7 +430,8 @@ application tables or permission to create objects in `public`.
    ```
 
 3. Follow [access installation][access] with `--observer` for each verified
-   source. The login has no password initially. Use the protected `psql` password
+   source. Recheck existing clients. The login has no password initially.
+   Use the protected `psql` password
    prompt with SCRAM and enroll the matching libpq password file in a
    dedicated observer record in OpenBao. Do not delegate this login to
    the workload rotation role. Keep its password out of command arguments,
