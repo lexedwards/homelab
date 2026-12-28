@@ -308,6 +308,27 @@ access](../services/talos/README.md), authenticated rollout health and
 recovery across chart and schema changes. The sample rehearsal does not
 prove live Talos delivery.
 
+### Rehearse a private pin update
+
+Run `python3 -B -m unittest discover -s .github/scripts -p test_private_pin.py`
+from the repository root. The fixture simulates separate producer reads,
+delivery reads and a single conditional Git write.
+
+The [transaction library](../.github/scripts/private_pin.py) requires a
+trusted private caller. Pin the independent seed SHA and the writer bot's
+numeric user ID, which differs from the App and installation IDs. Pass the
+reviewed delivery revision and the release tip observed during planning.
+Serialize by release branch. Before issuing the writer token, the caller's
+`authorize` function must verify fresh build evidence, current rollout
+health and migration compatibility for the exact transition. Keep the
+selected chart in reviewed policy.
+
+If submission or read-back fails, pause automation. Inspect the remote
+tip before retrying. A lost response can mean the commit already exists.
+Confirm the GitHub signature, bot identity, single parent, source attempt
+and exact one-file tree. If the tip moved unexpectedly, investigate its
+history before resuming. Never force the branch back to the planned tip.
+
 [argo]: ../services/kubernetes/ARGO-CD.md
 [sample]: ../services/kubernetes/runtime/argo-cd-sample.tf
 [reporter]: ../services/kubernetes/runtime/argo-cd-reporter.tf

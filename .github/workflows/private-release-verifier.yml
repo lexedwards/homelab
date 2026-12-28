@@ -6,6 +6,8 @@ on:
       - '.github/workflows/private-release-verifier.yml'
       - '.github/scripts/argo_cd_sample_promotion.py'
       - '.github/scripts/private_release.py'
+      - '.github/scripts/private_pin.py'
+      - '.github/scripts/test_private_pin.py'
       - '.github/scripts/test_private_release.py'
 
 permissions:
@@ -27,4 +29,4 @@ jobs:
             https://raw.githubusercontent.com/spdx/spdx-spec/aadf3b0b8dbbabdb4d880b0fc714255fea436ff7/schemas/spdx-schema.json
           python3 -m venv "$RUNNER_TEMP/verify"
           "$RUNNER_TEMP/verify/bin/pip" install cryptography==51.0.1 jsonschema==4.26.0
-          "$RUNNER_TEMP/verify/bin/python" -B -m unittest discover -s .github/scripts -p 'test_*release.py' -v
+          "$RUNNER_TEMP/verify/bin/python" -B -m unittest discover -s .github/scripts -p 'test_private_*.py' -v
