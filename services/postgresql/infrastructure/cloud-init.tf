@@ -1,7 +1,6 @@
 locals {
   postgresql_major = "19"
   cluster_config   = "/etc/postgresql/${local.postgresql_major}/main"
-  client_cidrs     = sort(tolist(var.approved_client_cidrs))
   alloy_version    = "1.21.3-1"
 
   # Written before package installation so the server package cannot start a
@@ -24,18 +23,6 @@ locals {
     }
     "/usr/local/lib/homelab-postgresql/backup-age.py" = {
       mode = "0644", source = "scripts/backup-age.py"
-    }
-    "/usr/local/share/homelab-postgresql/n8n-roles.sql" = {
-      mode = "0644", source = "config/n8n-roles.sql"
-    }
-    "/usr/local/share/homelab-postgresql/talos-roles.sql" = {
-      mode = "0644", source = "config/talos-roles.sql"
-    }
-    "/usr/local/share/homelab-postgresql/talos-observer.sql" = {
-      mode = "0644", source = "config/talos-observer.sql"
-    }
-    "/usr/local/share/homelab-postgresql/telemetry-role.sql" = {
-      mode = "0644", source = "config/telemetry-role.sql"
     }
     "/etc/systemd/system/postgresql-certificate-expiry.service" = {
       mode = "0644", source = "config/certificate-expiry.service"
@@ -89,12 +76,6 @@ locals {
       owner   = "root:root", mode = "0644"
       content = file("${path.module}/config/postgresql.logrotate")
     }
-    "/etc/systemd/system/postgresql-telemetry-role.service" = {
-      owner = "root:root", mode = "0644"
-      content = templatefile("${path.module}/config/telemetry-role.service.tftpl", {
-        major = local.postgresql_major
-      })
-    }
     "${local.cluster_config}/conf.d/homelab.conf" = {
       owner = "postgres:postgres", mode = "0644"
       content = templatefile("${path.module}/config/postgresql.conf.tftpl", {
@@ -102,13 +83,8 @@ locals {
       })
     }
     "${local.cluster_config}/pg_hba.conf" = {
-      owner = "postgres:postgres", mode = "0640"
-      content = templatefile("${path.module}/config/pg_hba.conf.tftpl", {
-        client_cidrs   = local.client_cidrs
-        observer_cidrs = sort(tolist(var.talos_observer_sources))
-        openbao_cidr   = var.openbao_source_cidr
-        operator_cidr  = var.operator_source_cidr
-      })
+      owner   = "postgres:postgres", mode = "0640"
+      content = var.retain_pre_talos_bootstrap ? local.legacy_hba : file("${path.module}/config/pg_hba.conf")
     }
     "/etc/pgbackrest.conf" = {
       owner = "root:postgres", mode = "0640"
@@ -179,14 +155,14 @@ locals {
       permissions = "0644"
       content     = templatefile("${path.module}/config/alloy.pref.tftpl", { version = local.alloy_version })
       }], [
-      for destination, asset in local.bootstrap_files : {
+      for destination, asset in merge(local.bootstrap_files, local.legacy_files) : {
         path        = destination
         owner       = "root:root"
         permissions = asset.mode
         content     = file("${path.module}/${asset.source}")
       }
       ], [
-      for destination, asset in local.deferred_files : {
+      for destination, asset in merge(local.deferred_files, local.legacy_units) : {
         path        = destination
         owner       = asset.owner
         permissions = asset.mode
@@ -194,16 +170,16 @@ locals {
         defer       = true
       }
     ])
-    runcmd = [
+    runcmd = concat([
       ["systemd-tmpfiles", "--create", "/etc/tmpfiles.d/postgresql-tls.conf"],
       ["systemctl", "daemon-reload"],
       ["systemctl", "start", "mnt-pgbackrest.automount"],
       ["systemctl", "enable", "--now", "nftables.service"],
       ["systemctl", "enable", "--now", "postgresql-certificate-expiry.timer", "postgresql-certificate-reconcile.timer"],
       ["systemctl", "start", "qemu-guest-agent.service"],
-      ["systemctl", "enable", "postgresql-telemetry-role.service"],
+      ], var.retain_pre_talos_bootstrap ? [["systemctl", "enable", "postgresql-telemetry-role.service"]] : [], [
       ["systemctl", "enable", "--now", "alloy.service"],
-    ]
+    ])
   }
 }
 

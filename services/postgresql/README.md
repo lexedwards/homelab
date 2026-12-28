@@ -22,7 +22,7 @@ flowchart LR
     bao["OpenBao<br/>PostgreSQL database secrets engine"]
     subgraph vm["PostgreSQL VM on store"]
         nft["nftables<br/>Port allow-list"]
-        pg["PostgreSQL 19<br/>TLS + SCRAM, pg_hba sameuser"]
+        pg["PostgreSQL 19<br/>TLS + SCRAM, explicit HBA rules"]
         pgbr["pgBackRest<br/>WAL archive, full + diff backups"]
         alloy["Alloy"]
     end
@@ -143,10 +143,9 @@ Cloud-init registers the NFS export in
 After installing the NFS client, it starts the systemd automount; the export
 is mounted only when needed. The backup timers stay off until the repository
 key is enrolled and the first full backup succeeds.
-Cloud-init installs pinned Alloy from the signed Grafana repository. It enables
-the agent and the PostgreSQL monitoring-role unit. The role is created when the
-cluster first starts after TLS enrollment; there is no separate telemetry
-enrollment.
+Cloud-init starts pinned Alloy from the signed Grafana repository. Database
+metrics require [runtime enrollment][runtime] after TLS. Fresh HBA permits
+only local `postgres` peer recovery until the approved access policy is installed.
 
 The client networks, NFS locator, and collector origin are non-secret but
 private. They are rendered into cloud-init and are present in protected
@@ -256,7 +255,7 @@ A client can connect only when all of these hold:
 - it uses TLS. `hostnossl` connections are rejected. Clients should use
   `sslmode=verify-full` with the system trust store and the approved DNS name.
 - it logs in with SCRAM-SHA-256. Applications use the database named after
-  their login (`sameuser`). The OpenBao plugin and the named operator log into
+  their login through explicit per-service rules. The OpenBao plugin and the named operator log into
   the `postgres` database instead, from their own approved sources. The
   [schema observer](#enroll-the-talos-schema-observer) can enter only `talos`.
 
@@ -271,27 +270,69 @@ observed source on each eligible worker. A source IP does not identify a pod.
 Use scoped Kubernetes egress policy and per-application login permissions as
 separate controls.
 
-To change the approved networks on an existing guest, update the tfvars for
-future guests, then edit `/etc/postgresql/19/main/pg_hba.conf` and
-`/etc/nftables.conf` on the guest under an approved change. Apply them with
-`sudo systemctl reload postgresql@19-main.service` and
-`sudo systemctl reload nftables.service`. Changing cloud-init does not update an
-existing guest. Do not rerun first boot.
+Use the [runtime access procedure][access] within the existing firewall
+boundary. A new network requires separate firewall review. Do not edit
+bootstrap inputs for application enrollment or rerun first boot.
+
+## Adopt an existing server
+
+1. Confirm the canonical revision, protected state backup, guest and disk
+   identity and original inputs. For the pre-Talos guest only, select
+   `retain_pre_talos_bootstrap = true` in protected inputs. This reproduces
+   the historical snippet, including unused files. Never execute those files.
+   Keep this setting for that VM's lifetime. Leave it false for new VMs.
+   Remove obsolete `talos_observer_sources` from inputs after recording
+   approved hosts for runtime access.
+2. Save a refreshed plan in a private directory. Inspect `tofu show` and
+   `tofu show -json` privately. Require an unchanged snippet and initialization
+   ID, no replacement or disk change, and both protections intact. Compare
+   actions, before/after values, sensitivity and drift against a baseline
+   without Talos, then with its policy and a narrower policy. Runtime changes
+   must add no infrastructure actions. Investigate unrelated updates separately.
+   Never apply an errored or comparison plan. A mismatch stops adoption:
+   do not ignore drift, remove state or disable protection.
+3. Inventory every database, owner, ACL, role membership, current and
+   intermittent client, source address, scheduled workflow, active execution,
+   payload volume and monitor. Compare the actual named operator and HBA
+   rules against fresh TLS sessions. Confirm console and local peer recovery.
+   The historical snippet is not evidence of active account names.
+4. Verify a [restore drill](#restore-drill), WAL coverage, payload backup
+   and independent custody of the original [n8n key][n8n]. In isolation
+   restore matching database, payloads and key. Block external triggers and
+   egress. Prove credential decryption with a safe workflow and check counts,
+   owners, grants and telemetry. Record recovery point and elapsed time.
+5. After cutover approval, run the [adoption checks][runtime] with creation
+   disabled. Preserve the n8n login, database, OpenBao connection and static
+   role. Verify telemetry SQL and Alloy before retiring the legacy startup
+   writer with `sudo systemctl disable postgresql-telemetry-role.service`
+   if present. Record its prior enablement for rollback. Install [access][access]
+   separately. Repeat fresh logins, workflow and telemetry checks. Test
+   rotation only in an approved window with controlled consumer replacement.
+6. On failure restore the prior access policy and unit enablement. Verify
+   previous clients and pause further enrollment. Do not roll back shared
+   data. Keep ALE-102 blocked until redacted plans and live checks are recorded.
+
+In-place adoption needs no planned restart or data loss. Only consider n8n
+reconfiguration if adoption fails. First document the cause, verified restore,
+original key custody, job drain, proposed outage, data at risk and a timed
+return to the old release, database and payloads. Obtain separate explicit
+approval before disruption, account changes, reset, replacement or loss.
+
+[runtime]: runtime/README.md
+[access]: runtime/README.md#client-access
+[n8n]: ../n8n/README.md
 
 ## Enroll the Operator and n8n
 
-Run the following only on the new cluster, over verified SSH, and before
-application onboarding. Inspect existing roles and databases first. This is a
-one-time operation; on partial failure, inspect the committed objects before
-continuing. Do not drop or overwrite existing data to retry it.
+On a fresh cluster, follow [runtime enrollment][runtime]. Enroll the operator
+first, then telemetry. Install [access][access] for these two identities and
+verify recovery before creating application roles. Enroll n8n separately and
+include its verified sources before connecting OpenBao. Existing guests use
+[adoption](#adopt-an-existing-server) instead.
 
-```bash
-sudo -u postgres psql -X --file=/usr/local/share/homelab-postgresql/n8n-roles.sql
-```
-
-- `postgres_operator` is the named login for remote diagnostics. It has
+- The named operator login for remote diagnostics has
   `pg_monitor`, not superuser rights. Generate and save its unique password in
-  **Proton Pass**, then set it with `\password postgres_operator` in a private
+  **Proton Pass**, then set it with `\password <verified-login>` in a private
   `sudo -u postgres psql -X` session. Verify the named login over TLS and verify
   local peer administration separately. Use SSH/console and the local
   `postgres` account for privileged work or password reset, even if OpenBao is
@@ -343,18 +384,10 @@ OpenTofu, cloud-init, Git, command arguments or logs.
    `PUBLIC` has no `CONNECT` on `postgres` or `template1`, and that the
    Talos roles and database do not exist. Confirm the worker source
    addresses and OpenBao source as described in [client access](#client-access).
-2. On an existing VM, copy the reviewed
-   [enrollment SQL](infrastructure/config/talos-roles.sql) to the path
-   below over verified SSH. Add `openbao_talos` beside `openbao_n8n` in
-   both the maintenance allow rule and the following deny rule in
-   [the HBA policy](infrastructure/config/pg_hba.conf.tftpl). Preserve
-   the private source values. Check `pg_hba_file_rules` for errors and
-   reload PostgreSQL. New VMs already have these files.
-3. Run once under an approved change:
-
-   ```bash
-   sudo -u postgres psql -X -d postgres --file=/usr/local/share/homelab-postgresql/talos-roles.sql
-   ```
+2. Under approval run [runtime enrollment][runtime] with `app=talos`
+   and `create_missing=true`. Verify again with creation disabled.
+3. Follow [access installation][access] with the existing clients plus
+   `--talos` for each verified source.
 
    Both logins start without passwords. If enrollment stops, inspect
    roles, grants and the database's `datallowconn` before continuing.
@@ -382,13 +415,8 @@ Keep promotion paused. Wait for the approved seed to create the SQLx
 ledger. Verify that `talos` owns it and that `PUBLIC` has no access to
 application tables or permission to create objects in `public`.
 
-1. Set `talos_observer_sources` to the verified worker source hosts in
-   single-host IPv4 CIDR notation. Each must be in `approved_client_cidrs`.
-   The empty default denies all observer logins. On an existing VM, copy
-   [the observer SQL](infrastructure/config/talos-observer.sql) over verified
-   SSH and reconcile [the HBA rules](infrastructure/config/pg_hba.conf.tftpl)
-   before `sameuser`. Keep the observer deny rule after its allowlist.
-   Check `pg_hba_file_rules` for errors and reload under approval.
+1. Verify observer worker sources inside `approved_client_cidrs`.
+   Leave observer access closed until the SQL checks pass.
 2. Check for other clients that rely on large-object creation in `talos`.
    Enrollment removes public execution of `lo_create`, `lo_creat` and
    `lo_from_bytea` in this database and grants it to the workload owner.
@@ -396,10 +424,11 @@ application tables or permission to create objects in `public`.
    Run once after approval:
 
    ```bash
-   sudo -u postgres psql -X -d talos --file=/usr/local/share/homelab-postgresql/talos-observer.sql
+   sudo -u postgres psql -Xw -h /var/run/postgresql -d talos -f observer.sql
    ```
 
-3. The login has no password initially. Use the protected `psql` password
+3. Follow [access installation][access] with `--observer` for each verified
+   source. The login has no password initially. Use the protected `psql` password
    prompt with SCRAM and enroll the matching libpq password file in a
    dedicated observer record in OpenBao. Do not delegate this login to
    the workload rotation role. Keep its password out of command arguments,
@@ -477,8 +506,8 @@ unreachable. Test loss of the telemetry path without interrupting other
 producers: PostgreSQL must still accept a verified client connection, and
 Alloy must export fresh telemetry when the path returns.
 
-If metrics are missing, check `postgresql-telemetry-role.service` and
-`alloy.service` in the journal. To suspend telemetry on the VM, run
+If metrics are missing, check Alloy peer access, `CONNECT` and WAL function
+grants, and the `alloy.service` journal. To suspend telemetry on the VM, run
 `sudo systemctl disable --now alloy.service`. This does not stop PostgreSQL.
 Re-enable Alloy after correcting the agent or network configuration.
 
@@ -528,8 +557,8 @@ equal to the database size. Run it on a scratch VM instead when space is short.
    ```
 
 The drill proves data, roles, ownership, and grants. It does not cover TLS,
-`pg_hba.conf`, or nftables, which come from cloud-init and the certificate
-enrollment, not the backup. Record the drill result in the tracker.
+`pg_hba.conf`, or nftables. Verify runtime access, certificate enrollment
+and the firewall separately. Record the drill result in the tracker.
 
 ## Upgrades
 
@@ -550,7 +579,7 @@ enrollment, not the backup. Record the drill result in the tracker.
   cluster only after verification. Remove the old major's packages from the
   live allowlist once no longer needed, then run the TLS hook again. For new
   guests, update `postgresql_major` in `infrastructure/cloud-init.tf`; the
-  bootstrap allowlist, monitoring-role unit, log path, and ACL follow that value.
+  bootstrap allowlist, log path, and ACL follow that value.
   Update and verify those telemetry files on an in-place upgrade as well as
   the examples in this README.
 

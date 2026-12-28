@@ -151,21 +151,11 @@ variable "approved_client_cidrs" {
   }
 }
 
-variable "talos_observer_sources" {
-  description = "Verified observer source IPv4 hosts within existing client networks. Empty denies all observer connections."
-  type        = set(string)
-  default     = []
-  sensitive   = true
+variable "retain_pre_talos_bootstrap" {
+  description = "Retain the historical pre-Talos snippet only for an existing guest whose saved plan confirms an exact match."
+  type        = bool
+  default     = false
   nullable    = false
-
-  validation {
-    condition = alltrue([for cidr in var.talos_observer_sources : try(
-      "${cidrhost(cidr, 0)}/32" == cidr &&
-      anytrue([for network in var.approved_client_cidrs : cidrcontains(network, cidrhost(cidr, 0))]),
-      false
-    )])
-    error_message = "Use only canonical IPv4 /32 addresses within approved client networks."
-  }
 }
 
 variable "openbao_source_cidr" {
