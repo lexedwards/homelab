@@ -43,3 +43,47 @@ only for new credentials. Never recreate an existing static role: that can
 rotate its password. The SQL does not enable network access.
 
 [bao]: ../README.md#enroll-the-operator-and-n8n
+
+## Client access
+
+Keep the existing session and a separate local peer session open. Inventory
+the active HBA file, includes, role names and observed sources. Check the
+firewall separately. This command prints a **complete replacement**. Omitted
+applications lose access, including their rotation login. Include every
+verified worker, even when adding only one new service.
+
+```bash
+python3 access.py --operator '<verified-login>' \
+  --operator-source '<operator-ip>/32' --plugin-source '<plugin-ip>/32' \
+  --network '<approved-cidr>' --n8n '<worker-ip>/32' >candidate
+```
+
+Repeat `--network`, `--n8n`, `--talos` and `--observer` as needed. The last
+three take only verified IPv4 `/32` sources inside approved networks.
+Leave the observer out until [ledger enrollment][observer] succeeds. Run
+`observer.sql` as local `postgres` after the seed, then repeat to check
+access. Inspect other schemas, functions and grants separately.
+
+### Approved installation and rollback
+
+1. Use `SHOW hba_file` to locate the active file. Review the entire diff,
+   including peer recovery, monitoring and existing plugin access. Stop for
+   unexpected rules or missing clients. Keep a protected, metadata-preserving
+   copy. Pause concurrent configuration management, reloads and certificate
+   renewal hooks for this window. Do not restart the cluster.
+2. Install the candidate under a temporary name in the same directory with
+   the original owner and permissions. Rename it atomically over the active
+   file. Before reload, query `SELECT * FROM pg_hba_file_rules ORDER BY
+   rule_number` privately as local `postgres`. On any error or unexpected
+   match order restore the original atomically and stop.
+3. Under approval, run `SELECT pg_reload_conf()` and check the server log
+   and `pg_conf_load_time()` for acceptance. A true return only signals
+   delivery. Verify fresh local peer and Alloy access, operator and plugin
+   TLS, successful application logins and denial of cross-database, non-TLS
+   and unlisted sources. Check each enabled observer restriction.
+4. On any failure restore the original file atomically, validate again,
+   reload and repeat the previous fresh connection checks. Stop new intake.
+   Reload does not disconnect sessions. Inventory unexpected sessions and
+   escalate before terminating any. Do not drop objects or reset passwords.
+
+[observer]: ../README.md#enroll-the-talos-schema-observer
