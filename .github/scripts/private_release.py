@@ -17,7 +17,7 @@ from jsonschema import Draft7Validator
 
 from argo_cd_sample_promotion import (
     DIGEST, MAIN, PREDICATES, GitHub, Producer, Rejected, Skipped,
-    require, successful_build, unique_object, validate,
+    require, require_descendant, successful_build, unique_object, validate,
 )
 
 
@@ -26,10 +26,18 @@ MANIFEST = "application/vnd.oci.image.manifest.v1+json"
 MAX_BYTES = 16 * 1024 * 1024
 
 
-def reviewed_build(github, producer, workflow_id, reviewer):
+def reviewed_build(github, producer, workflow_id, reviewer, *, pinned=None):
     repo = producer.repo
-    sha = github.head(repo, "main")
+    tip = github.head(repo, "main")
+    sha = tip
+    if pinned is not None:
+        require(pinned.signed is True and pinned.build is not None and pinned.source == pinned.build.sha,
+                "Expected an inspected signed release with build metadata.")
+        sha = pinned.source
+        if sha != tip:
+            require_descendant(github, producer, sha, tip)
     build = successful_build(github, producer, sha)
+    require(pinned is None or pinned.build == build, "Pinned build attempt changed.")
 
     def get(path):
         return github.get(f"repos/{repo}/{path}", "Cannot read producer review or run.")
@@ -142,9 +150,20 @@ def subjects(bundle, producer, build, chart, schema):
 
 
 def verify(github, registry, producer, workflow_id, reviewer, chart, key, schema):
-    build = reviewed_build(github, producer, workflow_id, reviewer)
+    return _verify(github, registry, producer, workflow_id, reviewer, chart, key, schema, None)
+
+
+def verify_pinned(github, registry, producer, workflow_id, reviewer, chart, key, schema, release):
+    """Reverify an inspected pin, never select it as a new promotion candidate."""
+    require(release is not None, "Missing release.")
+    return _verify(github, registry, producer, workflow_id, reviewer, chart, key, schema, release)
+
+
+def _verify(github, registry, producer, workflow_id, reviewer, chart, key, schema, pinned):
+    build = reviewed_build(github, producer, workflow_id, reviewer, pinned=pinned)
     bundle = evidence(registry, producer, build, key)
     image, package = subjects(bundle, producer, build, chart, schema)
+    require(pinned is None or image == pinned.digest, "Signed image differs from the release pin.")
     manifest = json.loads(content(registry, producer.image, image, "manifest"), object_pairs_hook=unique_object)
     require(manifest["mediaType"] == MANIFEST
             and manifest["config"]["mediaType"] == "application/vnd.oci.image.config.v1+json",
@@ -154,7 +173,7 @@ def verify(github, registry, producer, workflow_id, reviewer, chart, key, schema
     helm = json.loads(content(registry, chart, package, "manifest"), object_pairs_hook=unique_object)
     require(helm["mediaType"] == MANIFEST and helm["config"]["mediaType"] == "application/vnd.cncf.helm.config.v1+json",
             "Expected an OCI Helm chart.")
-    require(reviewed_build(github, producer, workflow_id, reviewer) == build,
+    require(reviewed_build(github, producer, workflow_id, reviewer, pinned=pinned) == build,
             "Producer changed during verification.")
     return {**asdict(build), "image": image, "chart": package}
 

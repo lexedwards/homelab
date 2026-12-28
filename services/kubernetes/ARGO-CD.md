@@ -97,6 +97,14 @@ manifest, which may never have started. Require two matching fresh failure
 observations before considering correction. A missing, stale or neutral
 Check requires investigation. A Check alone does not authorise a write.
 
+Use `Reporter` with `application="talos"` and the reviewed App ID and
+chart digest. For an existing release, inspect the signed pin and pass
+it to `private_release.verify_pinned`. This checks that its source still
+belongs to producer `main`, that its recorded run attempt still qualifies
+and that the signed image matches the pin. Missing or expired build
+history stops automation. Use `verify` for a new candidate: it requires
+the current producer tip. Neither check selects a new deployment chart.
+
 ### Prepare the Talos reporter
 
 Enable the Talos destination and verify the CSI platform first. Under
