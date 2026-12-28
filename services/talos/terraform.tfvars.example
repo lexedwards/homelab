@@ -24,3 +24,10 @@
 
 # Optional: replace null with an object containing namespace and application.
 # private_sender = null
+
+# Optional: schema observer
+# observer = null
+# observer = {
+#   database_host =
+#   kv_api_path   =
+# }

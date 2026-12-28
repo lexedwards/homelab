@@ -57,6 +57,40 @@ check the role binding and audience, then verify new mounts and fresh
 database sessions. After a database restore, reconcile credentials with
 the database operator before resuming. Redeliver missed events explicitly.
 
+## Prepare the schema observer
+
+Leave `observer` null to omit this access. To prepare it, verify Cilium
+DNS policy support, the CSI platform and the [database grants][observer-db].
+Set `database_host` to the reviewed PostgreSQL certificate hostname and
+`kv_api_path` to a dedicated `kv/data/talos-observer/<record>` path.
+Verify the hostname resolves to `postgresql_ipv4`. Keep promotion paused.
+
+Review the plan for a separate restricted `talos-observer` namespace,
+service account of the same name and `talos-observer-files` CSI class.
+Restrict pod creation and account use to the trusted operator. After
+approved apply, use `observer_enrollment` to write one complete record:
+
+| Field | Mounted file |
+| --- | --- |
+| `app_key` | `app.pem` |
+| `signing_key` | `observer.pem` |
+| `ca_pem` | `ca.pem` |
+| `pgpass` | `pgpass` |
+
+Use a dedicated Checks App and separate evidence signing key. Supply only
+the exact observer login in libpq password-file format. The CSI files are
+read-only but group and world readable inside the mount. The private
+workload must copy `pgpass` to a private memory-backed file with mode
+`0600` before use. Replace the pod after password rotation. Enroll the
+namespaced `talos-observer-pull` Secret with read access only to the
+observer image. Keep API token automount disabled.
+
+Before activation, verify DNS for the database and GitHub API, database
+TLS and outbound GitHub Checks access. Verify denial of inbound traffic,
+Kubernetes API access, unrelated destinations and access to the receiver
+record. Confirm the receiver cannot mount observer files. To pause, stop
+the private observer workload. The namespace has deletion protection.
+
 ## Qualify private access
 
 Use disposable credentials and synthetic requests in an isolated environment.
@@ -81,5 +115,6 @@ Record outcomes only. Never print mounted contents, credentials or payloads.
 
 [csi]: ../kubernetes/SECRETS.md
 [db]: ../postgresql/README.md#enroll-talos-sentinel
+[observer-db]: ../postgresql/README.md#enroll-the-talos-schema-observer
 [otlp]: ../kubernetes/OBSERVABILITY.md#application-otlp
 [enroll]: ../../modules/openbao-deployment-access/README.md#protected-credential-operations

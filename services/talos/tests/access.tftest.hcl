@@ -19,6 +19,11 @@ run "bootstrap_without_a_sender" {
   command = plan
 
   assert {
+    condition     = length(kubernetes_namespace_v1.observer) == 0 && output.observer_enrollment == null
+    error_message = "Observer enrollment must be opt-in."
+  }
+
+  assert {
     condition = (
       length(one(kubernetes_network_policy_v1.receiver.spec).ingress) == 0 &&
       length(one(kubernetes_network_policy_v1.receiver.spec).egress) == 3 &&
@@ -61,6 +66,40 @@ run "bootstrap_without_a_sender" {
     )
     error_message = "Preserve the chart identity, pull secret and dedicated enrollment record."
   }
+}
+
+run "observer_only_reaches_dns_github_and_database" {
+  command = plan
+  variables {
+    observer = { database_host = "db.example.invalid", kv_api_path = "kv/data/talos-observer/test" }
+  }
+  assert {
+    condition = (
+      one(kubernetes_service_account_v1.observer[0].metadata).namespace == "talos-observer" &&
+      !kubernetes_service_account_v1.observer[0].automount_service_account_token &&
+      one(output.observer_enrollment.secret_paths) == "kv/data/talos-observer/test" &&
+      module.observer_access[0].secret_provider_class.namespace == "talos-observer" &&
+      length(kubernetes_manifest.observer_network[0].manifest.spec.egress) == 3 &&
+      kubernetes_manifest.observer_network[0].manifest.spec.egress[0].toPorts[0].rules.dns[1].matchName == "db.example.invalid" &&
+      kubernetes_manifest.observer_network[0].manifest.spec.egress[1].toFQDNs[0].matchName == "api.github.com" &&
+      kubernetes_manifest.observer_network[0].manifest.spec.egress[2].toCIDR[0] == "${var.postgresql_ipv4}/32"
+    )
+    error_message = "Isolate the observer identity, key record and outbound destinations."
+  }
+}
+
+run "observer_cannot_share_workload_secrets" {
+  command = plan
+  variables {
+    openbao = {
+      endpoint    = "https://secrets.example.invalid"
+      auth_mount  = "test-auth"
+      audience    = "synthetic"
+      kv_api_path = "kv/data/talos-observer/shared"
+    }
+    observer = { database_host = "db.example.invalid", kv_api_path = "kv/data/talos-observer/shared" }
+  }
+  expect_failures = [var.observer]
 }
 
 run "reject_plaintext_origin_at_root" {
