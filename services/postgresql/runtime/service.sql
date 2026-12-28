@@ -34,7 +34,8 @@ BEGIN
         OR NOT EXISTS (SELECT FROM pg_auth_members WHERE member = plugin::regrole
             AND roleid = app::regrole AND admin_option AND NOT inherit_option AND NOT set_option)
         OR EXISTS (SELECT FROM pg_auth_members WHERE member = app::regrole
-            OR (member = plugin::regrole AND roleid <> app::regrole))
+            OR (member = plugin::regrole AND
+                (roleid <> app::regrole OR NOT admin_option OR inherit_option OR set_option)))
     THEN
         RAISE EXCEPTION 'Unexpected login or rotation privileges; stop for review';
     END IF;
@@ -60,7 +61,11 @@ DO $$
 DECLARE
     owner_id oid := current_database()::regrole;
 BEGIN
-    IF NOT EXISTS (SELECT FROM pg_database WHERE datname = current_database()
+    IF NOT has_database_privilege(owner_id, current_database(), 'CONNECT')
+        OR NOT has_database_privilege(owner_id, current_database(), 'CREATE')
+        OR NOT has_schema_privilege(owner_id, 'public', 'USAGE')
+        OR NOT has_schema_privilege(owner_id, 'public', 'CREATE')
+        OR NOT EXISTS (SELECT FROM pg_database WHERE datname = current_database()
         AND datdba = owner_id AND datacl IS NOT NULL)
         OR NOT EXISTS (SELECT FROM pg_namespace WHERE nspname = 'public'
             AND nspowner = owner_id AND nspacl IS NOT NULL)

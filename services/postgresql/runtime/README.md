@@ -20,9 +20,18 @@ memberships, owners, grants and actual clients separately before adoption.
 Never infer the operator name from the original snippet. Do not use creation
 flags to repair a failed check.
 
+For an existing Alloy login check `CONNECT` on `postgres` and `EXECUTE`
+on `pg_catalog.pg_ls_waldir()` with `has_database_privilege` and
+`has_function_privilege`. A previous public revocation can prevent new
+connections. Under explicit approval run `telemetry.sql` as local `postgres`
+to reconcile missing permissions. Require a fresh `sudo -u alloy psql -Xw
+-h /var/run/postgresql -d postgres -c 'SELECT count(*) FROM pg_ls_waldir()'`
+before replacing existing access rules. Recheck after reload.
+
 On a **new cluster** only, use `fresh=true` once to create the named monitor
 and revoke public maintenance access. Set its password privately with
-`\password` and retain independent recovery custody. Run `telemetry.sql`
+`\password <verified-login>` and retain independent recovery custody.
+Never set a password on the local `postgres` recovery account. Run `telemetry.sql`
 with the same local connection to enroll Alloy after the revocation.
 For each approved new database use `create_missing=true` with `app=n8n`
 or `app=talos`. Repeat with `false` to verify adoption. Database creation
