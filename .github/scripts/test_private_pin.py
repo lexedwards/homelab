@@ -1,9 +1,10 @@
 import base64
+import json
 import unittest
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 from argo_cd_sample_promotion import Build, Producer, Rejected
-from private_pin import Destination, promote
+from private_pin import DeliveryReader, Destination, promote
 
 
 PRODUCER = Producer("example/app", "build.yml", "ghcr.io/example/app")
@@ -14,8 +15,9 @@ NEW = "sha256:" + "2" * 64
 CHILD = "d" * 40
 
 
-class Delivery:
+class Delivery(DeliveryReader):
     def __init__(self):
+        super().__init__("fixture")
         self.tip = TARGET.seed
         self.parents = []
         self.message = (
@@ -26,16 +28,18 @@ class Delivery:
         self.blob = base64.b64encode(f"{OLD}\n".encode()).decode()
         self.extra = []
         self.signed = True
-        self.bot = 123
+        self.identity = {
+            "oid": CHILD,
+            "signature": {"isValid": True, "wasSignedByGitHub": True},
+            "author": {"user": {"databaseId": 123}},
+        }
+        self.errors = []
         self.ancestry = "ahead"
         self.main = TARGET.main
         self.writes = []
 
     def head(self, repo, branch):
         return {"main": self.main, "release-pins": self.tip}[branch]
-
-    def writer_id(self, repo, sha):
-        return self.bot
 
     def get(self, route, reason):
         if route == f"repos/example/delivery/compare/{TARGET.seed}...{self.tip}?per_page=1":
@@ -66,6 +70,7 @@ class Delivery:
 class Transaction(unittest.TestCase):
     def setUp(self):
         self.delivery = Delivery()
+        self.enterContext(patch("private_pin.command", side_effect=self.graphql))
         self.source = Mock()
         self.source.head.return_value = BUILD.sha
         self.run = dict(id=42, run_attempt=2, head_sha=BUILD.sha, head_branch="main", event="push",
@@ -77,6 +82,10 @@ class Transaction(unittest.TestCase):
         )
         self.authorize = Mock(return_value=True)
         self.mint = Mock(return_value=self.delivery)
+
+    def graphql(self, args, reason, *, token, input):
+        self.assertEqual(json.loads(input)["variables"], {"owner": "example", "name": "delivery", "oid": CHILD})
+        return json.dumps({"data": {"repository": {"object": self.delivery.identity}}, "errors": self.delivery.errors})
 
     def promote(self):
         return promote(self.delivery, self.source, self.mint, TARGET, PRODUCER,
@@ -139,7 +148,8 @@ class Transaction(unittest.TestCase):
 
     def test_invalid_readback_never_reports_success(self):
         for field, value in [
-            ("signed", False), ("bot", 456), ("parents", []), ("tip", TARGET.seed), ("ancestry", "diverged"),
+            ("signed", False), ("errors", [{"message": "partial"}]), ("parents", []),
+            ("tip", TARGET.seed), ("ancestry", "diverged"),
             ("blob", self.delivery.blob), ("message", self.delivery.message),
         ]:
             with self.subTest(field=field):
@@ -151,6 +161,23 @@ class Transaction(unittest.TestCase):
                     return result
 
                 self.mint.return_value = Mock(conditional_commit=substitute)
+                with self.assertRaises(Rejected):
+                    self.promote()
+                self.assertEqual(len(self.delivery.writes), 1)
+
+    def test_reject_unconfirmed_github_writer_after_submission(self):
+        for field, value in [
+            ("oid", TARGET.seed),
+            ("signature", {"isValid": True, "wasSignedByGitHub": False}),
+            ("signature", {"isValid": False, "wasSignedByGitHub": True}),
+            ("author", {"user": {"databaseId": 456}}),
+            ("author", {"user": None}),
+            ("author", {"user": {"databaseId": 123.0}}),
+        ]:
+            with self.subTest(field=field, value=value):
+                self.delivery = Delivery()
+                self.delivery.identity[field] = value
+                self.mint.return_value = self.delivery
                 with self.assertRaises(Rejected):
                     self.promote()
                 self.assertEqual(len(self.delivery.writes), 1)

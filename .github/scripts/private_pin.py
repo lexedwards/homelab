@@ -38,7 +38,11 @@ class DeliveryReader(GitHub):
         signature = commit["signature"] or {}
         require(commit["oid"] == sha and signature.get("isValid") is True
                 and signature.get("wasSignedByGitHub") is True, reason)
-        return commit["author"]["user"]["databaseId"]
+        author = commit.get("author") or {}
+        user = author.get("user") or {}
+        writer = user.get("databaseId")
+        require(type(writer) is int and writer > 0, reason)
+        return writer
 
 
 @dataclass(frozen=True)
