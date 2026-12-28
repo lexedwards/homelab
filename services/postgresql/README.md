@@ -302,7 +302,9 @@ bootstrap inputs for application enrollment or rerun first boot.
    egress. Prove credential decryption with a safe workflow and check counts,
    owners, grants and telemetry. Record recovery point and elapsed time.
 5. After cutover approval, run the [adoption checks][runtime] with creation
-   disabled. Preserve the n8n login, database, OpenBao connection and static
+   disabled. For the existing administrative login use the
+   [pre-Talos check](runtime/README.md#existing-n8n-administrator).
+   Preserve the n8n login, database, OpenBao connection and static
    role. Verify telemetry SQL and Alloy before retiring the legacy startup
    writer with `sudo systemctl disable postgresql-telemetry-role.service`
    if present. Record its prior enablement for rollback. Install [access][access]
