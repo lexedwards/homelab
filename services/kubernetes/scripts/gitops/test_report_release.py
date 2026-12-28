@@ -178,7 +178,7 @@ class GitHub:
         raise AssertionError((method, path))
 
 
-class ReporterTest(unittest.TestCase):
+class ReporterFixture(unittest.TestCase):
     def setUp(self):
         self.config = reporter.Config.from_env(ENV)
         self.kube = Kubernetes()
@@ -201,6 +201,8 @@ class ReporterTest(unittest.TestCase):
     def assert_no_check_write(self):
         self.assertFalse(any(path.startswith(RUNS_PATH) for _, path, _ in self.github.requests))
 
+
+class ReporterTest(ReporterFixture):
     def test_healthy_rollout_publishes_the_exact_commit_using_only_scoped_checks(self):
         self.assertEqual("success", self.run_report())
         [run] = self.github.runs
@@ -693,6 +695,103 @@ class ReporterTest(unittest.TestCase):
                 redirect_stderr(io.StringIO()) as stderr:
             self.assertEqual(1, reporter.main([]))
             self.assertNotIn(secret, stderr.getvalue())
+
+
+class TalosReporterTest(ReporterFixture):
+    def setUp(self):
+        super().setUp()
+        values = {"databaseHost": "db.example.invalid", "installationIds": ["123"]}
+        self.config = reporter.Config.from_env(dict(ENV, GITOPS_APPLICATION="talos",
+                                                    GITOPS_HELM_VALUES=json.dumps(values)))
+        self.kube.objects = json.loads(json.dumps(cluster()).replace(NAME, "talos").replace('"pause"', '"talos"'))
+        objects = self.kube.objects
+        self.app = objects[APP_PATH.replace(NAME, "talos")]
+        self.deployment = objects[DEPLOYMENT_PATH.replace(NAME, "talos")]
+        instance = "app.kubernetes.io/instance"
+        for path in RS_PATH, POD_PATH:
+            old = path.replace(NAME, "talos")
+            objects[old.replace("%2Fname", "%2Finstance")] = objects.pop(old)
+        self.rs = objects[RS_PATH.replace(NAME, "talos").replace("%2Fname", "%2Finstance")]["items"][0]
+        self.pod = objects[POD_PATH.replace(NAME, "talos").replace("%2Fname", "%2Finstance")]["items"][0]
+        for obj in self.deployment, self.rs:
+            labels = obj["spec"]["selector"]["matchLabels"]
+            labels[instance] = labels.pop("app.kubernetes.io/name")
+            obj["spec"]["template"]["metadata"]["labels"][instance] = "talos"
+        self.pod["metadata"]["labels"][instance] = "talos"
+        for spec in (self.deployment["spec"]["template"]["spec"], self.rs["spec"]["template"]["spec"],
+                     self.pod["spec"]):
+            spec.update(serviceAccountName="talos-runtime", automountServiceAccountToken=False)
+            spec["containers"][0]["ports"] = [{"name": "http", "containerPort": 8080, "protocol": "TCP"}]
+        status = self.app["status"]
+        self.result = status["operationState"]["syncResult"]
+        for target in self.app["spec"], status["sync"]["comparedTo"], self.result:
+            target["sources"][0]["helm"] = {
+                "releaseName": "talos", "valuesObject": values,
+                "fileParameters": [{"name": "imageDigest", "path": "$release/digests/talos-sentinel.digest"}],
+            }
+        self.result["resources"].insert(0, dict(kind="Service", version="v1", name="talos",
+            namespace="talos", status="Synced", syncPhase="Sync"))
+        self.service = {
+            "kind": "Service", "apiVersion": "v1",
+            "metadata": metadata("talos", "aaaa0000-0000-0000-0000-000000000005", "talos",
+                                 annotations={"argocd.argoproj.io/tracking-id": "talos:/Service:talos/talos"}),
+            "spec": {"type": "ClusterIP", "clusterIP": "192.0.2.3", "selector": {instance: "talos"},
+                     "ports": [{"name": "http", "port": 8080, "targetPort": "http", "protocol": "TCP"}]},
+        }
+        objects["/api/v1/namespaces/talos/services/talos"] = self.service
+
+    def test_private_check_matches_exact_release_and_redacts_settings(self):
+        self.assertEqual(self.run_report(), "success")
+        [check] = self.github.runs
+        self.assertEqual(check["name"], "talos-rollout")
+        self.assertEqual(check["external_id"], f"talos:{RELEASE_SHA}")
+        self.assertEqual(check["head_sha"], RELEASE_SHA)
+        evidence = self.evidence()
+        self.assertEqual(evidence["application"], "talos")
+        self.assertEqual(evidence["chart_digest"], CHART_DIGEST)
+        self.assertEqual(evidence["image_digest"], IMAGE_DIGEST)
+        self.assertNotIn("db.example.invalid", repr(check))
+        self.assertEqual(self.github.requests[0][2]["permissions"], {"checks": "write"})
+
+    def test_mismatched_rollout_cannot_publish(self):
+        for change in (
+            lambda: self.service["spec"].update(type="NodePort"),
+            lambda: self.service["spec"].pop("clusterIP"),
+            lambda: self.service["spec"].update(selector={"app.kubernetes.io/name": "talos"}),
+            lambda: self.service["metadata"].update(annotations={}),
+            lambda: self.result["resources"].pop(0),
+            lambda: self.result["sources"][0]["helm"].update(valuesObject={}),
+            lambda: self.result["revisions"].reverse(),
+            lambda: self.pod["spec"].update(serviceAccountName="default"),
+            lambda: self.pod["spec"]["containers"][0]["ports"][0].update(containerPort=8081),
+            lambda: self.pod["metadata"]["labels"].pop("app.kubernetes.io/name"),
+            lambda: self.pod["metadata"]["ownerReferences"][0].update(uid=UIDS[1]),
+            lambda: self.pod["status"]["containerStatuses"][0].update(imageID="sha256:" + "f"*64),
+            lambda: self.deployment["status"].update(observedGeneration=6),
+        ):
+            with self.subTest(line=change.__code__.co_firstlineno):
+                self.setUp()
+                change()
+                self.assertEqual(self.run_report(), "inconclusive")
+                self.assert_no_check_write()
+
+    def test_only_repeated_deadline_failure_establishes_continuity(self):
+        self.app["status"]["health"]["status"] = "Degraded"
+        self.deployment["status"].update(conditions=[
+            {"type": "Progressing", "status": "False", "reason": "ProgressDeadlineExceeded"},
+        ], readyReplicas=0, availableReplicas=0)
+        self.rs["status"].update(readyReplicas=0, availableReplicas=0)
+        self.pod["status"] = {"phase": "Pending", "conditions": [{"type": "Ready", "status": "False"}],
+                              "containerStatuses": [{"name": "talos", "state": {"waiting": {}}, "ready": False}]}
+        self.assertEqual(self.run_report(), "failure")
+        self.assertIsNone(self.evidence()["previous_failure_at"])
+        self.now = NEXT
+        self.assertEqual(self.run_report(), "failure")
+        self.assertEqual(self.evidence()["previous_failure_at"], FIRST)
+        self.now = LATER
+        self.service["spec"]["selector"] = {}
+        self.assertEqual(self.run_report(), "inconclusive")
+        self.assertEqual(self.evidence()["conclusion"], "neutral")
 
 
 if __name__ == "__main__":
