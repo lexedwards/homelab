@@ -283,26 +283,23 @@ reviewed push, attempt 1, with verified provenance and SPDX SBOM.
 
 ## Talos Sentinel owner handoff
 
-Use this contract for a later reviewed onboarding. The [release authority
-decision][adr] keeps configuration behind PR review and allows automation to
-advance one digest on a protected ref. Argo CD renders Helm; it does not own
-Helm release history. A rollback of the image does not restore data.
+For Talos, follow the [private release decision][private]. The [sample
+decision][adr] still applies to the public rehearsal. Argo CD renders Helm;
+it does not own Helm release history. A rollback of the image does not
+restore data.
 
 | Input | Talos maintainer supplies | Homelab operator configures or accepts |
 | --- | --- | --- |
-| Producer and review | Canonical repository, pinned workflow filename, protected `refs/heads/main`, required release checks and reviewed build inputs. Supply full source SHA and successful GitHub-hosted `push` run/attempt. | Pin the reviewed repo/workflow/image identity; verify read-only access and enable only from reviewed Homelab `main`. |
+| Producer and review | Canonical repository, pinned workflow identity, reviewed `main` and required checks. Supply full source SHA and successful GitHub-hosted `push` run/attempt. | Pin the producer identity, verification key and reusable automation. Verify read-only access and run promotion from reviewed private delivery `main`. |
 | Image and chart | Exact GHCR image name and manifest digest. Supply SLSA v1 provenance and SPDX 2.3 SBOM for that subject and digest from the same run attempt. Provide chart settings, resource inventory, digest-file input and upgrade compatibility. | Review chart source and deployment settings; select the packaged OCI chart by digest. Verify a signed healthy seed, single digest-file layout, and an independently authorized chart update path. |
-| Secrets | Reference-only inventory: consumer, purpose, field/mount, lifetime and reload behavior. Do not supply values through Git or CI. | Own scoped Git and registry credentials and exact OpenBao secret bindings where needed. Keep the Contents-only writer key in its protected GitHub environment and the Checks-only reporter key in its CSI mount; qualify rotation and denied access. Keep cluster credentials out of CI. |
+| Secrets | Reference-only inventory: consumer, purpose, field/mount, lifetime and reload behavior. Do not supply workload secrets through Git or CI. | Keep the writer key in private delivery and the Checks-only reporter key in its CSI mount. Qualify rotation and denied access. Keep cluster credentials out of CI. |
 | Identity and health | Workload/container names and selectors, replica model, readiness and terminal failure criteria, dependency timeouts and what counts as inconclusive. State when an older image is safe with current data. | Own destination, AppProject, RBAC/network grants and reporter App identity. Bind chart digest, release SHA, image and rollout identity to a trusted check. Qualify actual manifests and terminal behavior instead of inheriting the sample's rules. |
-| Permissions and recovery | Own producer-side review, release repair, compatibility guidance and escalation contact. | Review and test PR-only `main` with no writer bypass, signed/no-force/no-delete release-ref rules, and separate writer/reporter grants. Own pause, authenticated diagnosis, conditional Git correction and recovery verification. Do not treat the repository-wide Contents grant as file-scoped. |
+| Permissions and recovery | Own producer-side review, release repair, compatibility guidance and escalation contact. | Verify separate writer and reporter grants, signed history and conditional pin updates. Own pause, authenticated diagnosis, Git correction and recovery verification. Treat repository writers as trusted. |
 
-Open choices: confirm Talos's actual workflow, package visibility and private
-pull path, supported architectures, workload topology, agent-only releases,
-secret references, health and rollback policy across chart changes. The sample
-verifier/reporter do not establish support for OCI indexes, multiple containers
-or workloads, or other controllers. Talos plans a dedicated database and login
-on shared PostgreSQL; access, credential rotation and data recovery are separate
-qualifications. Do not set up Talos credentials, webhooks, or deployment here.
+Before activation, qualify private pulls, eligible workers, [runtime
+access](../services/talos/README.md), authenticated rollout health and
+recovery across chart and schema changes. The sample rehearsal does not
+prove live Talos delivery.
 
 [argo]: ../services/kubernetes/ARGO-CD.md
 [sample]: ../services/kubernetes/runtime/argo-cd-sample.tf
@@ -315,6 +312,7 @@ qualifications. Do not set up Talos credentials, webhooks, or deployment here.
 [drift]: ../services/kubernetes/ARGO-CD.md#verify-reconciliation
 [manual]: argo-cd-sample-promotion.md#investigate-or-recover-manually
 [adr]: adrs/019-gitops-release-authority.md
+[private]: adrs/020-private-release-authority.md
 [pr-122]: https://github.com/lexedwards/homelab/pull/122
 [pr-123]: https://github.com/lexedwards/homelab/pull/123
 [pr-124]: https://github.com/lexedwards/homelab/pull/124
