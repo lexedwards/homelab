@@ -257,7 +257,8 @@ A client can connect only when all of these hold:
   `sslmode=verify-full` with the system trust store and the approved DNS name.
 - it logs in with SCRAM-SHA-256. Applications use the database named after
   their login (`sameuser`). The OpenBao plugin and the named operator log into
-  the `postgres` database instead, from their own approved sources.
+  the `postgres` database instead, from their own approved sources. The
+  [schema observer](#enroll-the-talos-schema-observer) can enter only `talos`.
 
 The `postgres` superuser has no password and is rejected on every network path.
 The `alloy` monitoring login is also local-only. It uses peer authentication
@@ -374,6 +375,40 @@ Before accepting deliveries, confirm a successful backup and an isolated
 restore that includes Talos data and grants. After a restore, keep intake
 paused until the OpenBao administrator reconciles both Talos passwords
 and the workload owner verifies fresh connections and stored deliveries.
+
+### Enroll the Talos schema observer
+
+Keep promotion paused. Wait for the approved seed to create the SQLx
+ledger. Verify that `talos` owns it and that `PUBLIC` has no access to
+application tables or permission to create objects in `public`.
+
+1. Set `talos_observer_sources` to the verified worker source hosts in
+   single-host IPv4 CIDR notation. Each must be in `approved_client_cidrs`.
+   The empty default denies all observer logins. On an existing VM, copy
+   [the observer SQL](infrastructure/config/talos-observer.sql) over verified
+   SSH and reconcile [the HBA rules](infrastructure/config/pg_hba.conf.tftpl)
+   before `sameuser`. Keep the observer deny rule after its allowlist.
+   Check `pg_hba_file_rules` for errors and reload under approval.
+2. Run once after approval:
+
+   ```bash
+   sudo -u postgres psql -X -d talos --file=/usr/local/share/homelab-postgresql/talos-observer.sql
+   ```
+
+3. The login has no password initially. Use the protected `psql` password
+   prompt with SCRAM and enroll the matching libpq password file in a
+   dedicated observer record in OpenBao. Do not delegate this login to
+   the workload rotation role. Keep its password out of command arguments,
+   plans and logs.
+4. On fresh connections with verified TLS, check that `talos_observer`
+   can read `version`, `success` and `checksum` in `public._sqlx_migrations`.
+   Confirm that other columns, application tables, writes, other databases,
+   non-TLS access and unlisted sources fail. Repeat after restore or ledger
+   replacement. Grants do not follow a recreated table.
+
+For rotation, pause promotion, replace the password and record, then
+verify a new session and rejection of the old password. To disable access,
+set the role to `NOLOGIN`, end its sessions and remove the source grants.
 Never roll back the shared cluster to undo an application release.
 
 ## Backups and Failure Visibility

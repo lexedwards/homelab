@@ -47,7 +47,7 @@ jobs:
               echo "Unexpected success: $*" >&2
               exit 1
             fi
-            grep -E 'FATAL: +permission denied for database|ERROR: +42501: +permission denied to alter role' "$PGHOST/error"
+            grep -E 'FATAL: +permission denied for database|ERROR: +42501: +permission denied (to alter role|for (table|schema))' "$PGHOST/error"
           }
 
           sql -U postgres -d postgres -f config/n8n-roles.sql
@@ -60,3 +60,13 @@ jobs:
           denied -U n8n -d talos -c 'SELECT 1'
           denied -U openbao_talos -d postgres -c 'ALTER ROLE n8n PASSWORD NULL'
           denied -U openbao_n8n -d postgres -c 'ALTER ROLE talos PASSWORD NULL'
+
+          sql -U talos -d talos -c 'CREATE TABLE public._sqlx_migrations (version bigint, success boolean, checksum bytea, description text)'
+          sql -U postgres -d talos -f config/talos-observer.sql
+          sql -U talos_observer -d talos -c 'SELECT version, success, checksum FROM public._sqlx_migrations'
+          denied -U talos_observer -d talos -c 'SELECT description FROM public._sqlx_migrations'
+          denied -U talos_observer -d talos -c 'SELECT * FROM public.migration_probe'
+          denied -U talos_observer -d talos -c 'SET default_transaction_read_only = off' -c 'DELETE FROM public._sqlx_migrations'
+          denied -U talos_observer -d talos -c 'SET default_transaction_read_only = off' -c 'CREATE TABLE public.unwanted (id int)'
+          denied -U talos_observer -d n8n -c 'SELECT 1'
+          denied -U openbao_talos -d postgres -c 'ALTER ROLE talos_observer PASSWORD NULL'
