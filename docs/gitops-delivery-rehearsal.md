@@ -296,6 +296,13 @@ restore data.
 | Identity and health | Workload/container names and selectors, replica model, readiness and terminal failure criteria, dependency timeouts and what counts as inconclusive. State when an older image is safe with current data. | Own destination, AppProject, RBAC/network grants and reporter App identity. Bind chart digest, release SHA, image and rollout identity to a trusted check. Qualify actual manifests and terminal behavior instead of inheriting the sample's rules. |
 | Permissions and recovery | Own producer-side review, release repair, compatibility guidance and escalation contact. | Verify separate writer and reporter grants, signed history and conditional pin updates. Own pause, authenticated diagnosis, Git correction and recovery verification. Treat repository writers as trusted. |
 
+Before advancing a pin, verify a reviewed compatibility decision for the
+exact current and candidate images, selected chart and observed schema.
+The candidate must support the starting schema and its migration path.
+Both binaries must work throughout the rolling update and on the resulting
+schema. Stop before writing if evidence is missing or stale, or if a
+coordinated migration is required. Recheck compatibility before correction.
+
 Before activation, qualify private pulls, eligible workers, [runtime
 access](../services/talos/README.md), authenticated rollout health and
 recovery across chart and schema changes. The sample rehearsal does not
