@@ -3,6 +3,7 @@
 This root prepares the `talos` namespace for private intake. OpenTofu owns
 the namespace, service account, network policies and OpenBao access. GitOps
 owns the Deployment and ClusterIP Service. Applying this root starts no pods.
+Use the [qualification runbook](QUALIFICATION.md) for an approved rollout.
 
 ## Prepare
 
