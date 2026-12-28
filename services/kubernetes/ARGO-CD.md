@@ -105,6 +105,12 @@ and that the signed image matches the pin. Missing or expired build
 history stops automation. Use `verify` for a new candidate: it requires
 the current producer tip. Neither check selects a new deployment chart.
 
+For private recovery, use `private_pin.correct` only after verifying both
+builds, the failed rollout, the healthy parent and schema compatibility.
+The transaction restores the direct parent's digest and records the
+rejected source. A failed seed or failed correction requires manual
+recovery. Inspect the branch after an uncertain write before retrying.
+
 ### Prepare the Talos reporter
 
 Enable the Talos destination and verify the CSI platform first. Under

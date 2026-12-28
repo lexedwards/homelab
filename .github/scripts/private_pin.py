@@ -67,7 +67,12 @@ class Destination:
     def inspect(self, reader, producer, head, expected_message=None):
         validate(SHA, head, "Invalid release revision.")
         require(reader.head(self.repo, RELEASE) == head, "Release tip changed.")
-        state = release_state(reader, self.repo, producer, head, pin=self.pin, expected_message=expected_message)
+        return self.revision(reader, producer, head, expected_message)
+
+    def revision(self, reader, producer, head, expected_message=None):
+        validate(SHA, head, "Invalid release revision.")
+        state = release_state(reader, self.repo, producer, head, pin=self.pin, expected_message=expected_message,
+                              restore=f"Restore {self.app} image")
         parent = state.recovery_parent()
         if head == self.seed:
             require(parent is None, "Expected an independent seed.")
@@ -90,16 +95,44 @@ def promote(reader, source, mint_writer, target, producer, head, build, digest, 
     if current.rejected_source:
         require_descendant(source, producer, current.rejected_source, build.sha, rejected=True)
     change = pin_change(target.repo, head, producer, build, digest, f"Promote {target.app} image", pin=target.pin)
-    message = change["message"]["headline"] + "\n\n" + change["message"]["body"]
-
     require(authorize(current, build, digest) is True, "Missing current promotion approval.")
     require(successful_build(source, producer, build.sha) == build, "Producer attempt changed.")
     require(source.head(producer.repo, "main") == build.sha, "Producer changed.")
+    return _submit(reader, mint_writer, target, producer, change, build, digest, None)
+
+
+def correct(reader, source, mint_writer, target, producer, failed, prior, authorize):
+    """The caller verifies both artifacts, rollout observations and schema before granting a writer."""
+    require(target.repo.lower() != producer.repo.lower(), "Delivery must be separate from the producer.")
+    current = target.inspect(reader, producer, failed.sha)
+    require(current == failed and current.rejected_source is None and current.recovery_parent() == prior.sha,
+            "Expected a failed promotion and its direct parent.")
+    previous = target.revision(reader, producer, prior.sha)
+    require(previous == prior and previous.digest != current.digest, "Unexpected predecessor.")
+    require_descendant(source, producer, previous.source, current.source)
+    if previous.rejected_source:
+        require_descendant(source, producer, previous.rejected_source, current.source, rejected=True)
+    change = pin_change(target.repo, current.sha, producer, previous.build, previous.digest,
+                        f"Restore {target.app} image", (
+                            f"Recovery-Failed-Release: {current.sha}",
+                            f"Recovery-Rejected-Source: {current.source}",
+                            f"Recovery-Restored-Release: {previous.sha}",
+                        ), pin=target.pin)
+    require(authorize(current, previous) is True, "Missing current correction approval.")
+    for release in (previous, current):
+        require(successful_build(source, producer, release.source) == release.build, "Producer attempt changed.")
+    return _submit(reader, mint_writer, target, producer, change, previous.build, previous.digest, current.source)
+
+
+def _submit(reader, mint_writer, target, producer, change, build, digest, rejected):
+    head = change["expectedHeadOid"]
+    message = change["message"]["headline"] + "\n\n" + change["message"]["body"]
     require(reader.head(target.repo, "main") == target.main, "Delivery policy changed.")
     require(reader.head(target.repo, RELEASE) == head, "Release changed.")
     child = mint_writer().conditional_commit(change)
 
     written = target.inspect(reader, producer, child, message)
     require(written.parents == [head] and written.build == build and written.digest == digest
+            and written.rejected_source == rejected
             and reader.head(target.repo, RELEASE) == child, "Cannot confirm release; inspect before retrying.")
     return child
