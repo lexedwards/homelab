@@ -317,7 +317,7 @@ def successful_build(github, producer, source_sha):
     return Build(source_sha, run["id"], run["run_attempt"])
 
 
-def release_state(github, target, producer, head):
+def release_state(github, target, producer, head, *, pin=PIN, expected_message=None):
     reason = "Unexpected release-pins commit, tree or digest file."
     base = f"repos/{target}/git"
     commit = github.get(f"{base}/commits/{head}", reason)
@@ -327,10 +327,10 @@ def release_state(github, target, producer, head):
     layout = {(entry["path"], entry["mode"], entry["type"]) for entry in tree["tree"]}
     require(
         tree["sha"] == tree_sha and tree["truncated"] is False and len(tree["tree"]) == 2
-        and layout == {("digests", "040000", "tree"), (PIN, "100644", "blob")},
+        and layout == {("digests", "040000", "tree"), (pin, "100644", "blob")},
         reason,
     )
-    entry = next(entry for entry in tree["tree"] if entry["path"] == PIN)
+    entry = next(entry for entry in tree["tree"] if entry["path"] == pin)
     blob_sha = validate(SHA, entry["sha"], reason)
     blob = github.get(f"{base}/blobs/{blob_sha}", reason)
     require(blob["sha"] == blob_sha and blob["encoding"] == "base64", reason)
@@ -339,6 +339,7 @@ def release_state(github, target, producer, head):
     digest = data[:-1]
 
     message = commit["message"].rstrip("\n")
+    require(expected_message is None or message == expected_message, "Unexpected release commit message.")
     trailers = message.split("\n\n")[-1].splitlines()
     expected = {
         "Source-Repository: ": producer.repo,
@@ -475,7 +476,7 @@ def verify(github, target, producer, checkout_sha, *, evidence=None, recovery_en
     return Plan(head, digest, build)
 
 
-def pin_change(target, expected_head, producer, build, digest, headline, metadata=()):
+def pin_change(target, expected_head, producer, build, digest, headline, metadata=(), *, pin=PIN):
     return {
         "branch": {"repositoryNameWithOwner": target, "branchName": RELEASE},
         "expectedHeadOid": expected_head,
@@ -491,7 +492,7 @@ def pin_change(target, expected_head, producer, build, digest, headline, metadat
             ]),
         },
         "fileChanges": {"additions": [{
-            "path": PIN, "contents": base64.b64encode(f"{digest}\n".encode()).decode(),
+            "path": pin, "contents": base64.b64encode(f"{digest}\n".encode()).decode(),
         }]},
     }
 
