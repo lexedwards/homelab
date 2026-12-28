@@ -80,6 +80,23 @@ progress and transfer or remove the private Application. Inspect the plan
 for removal of Talos access only. Keep the registration while the sample
 still uses it.
 
+### Verify Talos rollout evidence
+
+Run `python3 -B -m unittest discover -s services/kubernetes/scripts/gitops`
+from the repository root. The fixtures simulate Kubernetes and GitHub.
+The `talos` profile expects the reviewed chart, Git release source and
+Helm settings. It reads the `talos` Application in `argocd`, the Deployment
+and ClusterIP Service in `talos`, and ReplicaSets and Pods selected by
+`app.kubernetes.io/instance=talos`.
+
+Look for `talos-rollout` on the exact private release commit. Check the
+reporter App ID, `talos:<release SHA>` external ID and fresh `output.text`
+against the selected chart, pin and runtime identities. Success requires
+the running manifest. A progress deadline failure identifies the intended
+manifest, which may never have started. Require two matching fresh failure
+observations before considering correction. A missing, stale or neutral
+Check requires investigation. A Check alone does not authorise a write.
+
 ## Enrol the sample
 
 1. Complete the base install first. The sample plan needs the installed

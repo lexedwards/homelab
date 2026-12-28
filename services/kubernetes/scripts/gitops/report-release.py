@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Report the observed sample rollout once; do not write Git or Kubernetes.
+"""Report one observed rollout; do not write Git or Kubernetes.
 
 Run with python3 -I -B report-release.py, no arguments. Requires OpenSSL, the
 system HTTPS trust store, the projected Kubernetes token/CA, and a mounted
@@ -29,19 +29,10 @@ import time
 from urllib.parse import urlencode
 
 
-NAME = "argo-cd-sample"
-CHECK = "argocd-sample-rollout"
-LABEL = "app.kubernetes.io/name"
+SAMPLE = "argo-cd-sample"
 TRACKING = "argocd.argoproj.io/tracking-id"
 REVISION = "deployment.kubernetes.io/revision"
-APP_PATH = f"/apis/argoproj.io/v1alpha1/namespaces/argocd/applications/{NAME}"
-DEPLOYMENT_PATH = f"/apis/apps/v1/namespaces/{NAME}/deployments/{NAME}"
-RS_PATH = f"/apis/apps/v1/namespaces/{NAME}/replicasets"
-POD_PATH = f"/api/v1/namespaces/{NAME}/pods"
-SELECTOR = "?" + urlencode({"labelSelector": f"{LABEL}={NAME}"})
-DESTINATION = {"server": "https://kubernetes.default.svc", "namespace": NAME}
 RELEASE_REF = "refs/heads/release-pins"
-PIN_PATH = "$release/digests/argo-cd-sample.digest"
 SERVICE_ACCOUNT = Path("/var/run/secrets/kubernetes.io/serviceaccount")
 DIGEST = r"sha256:[0-9a-f]{64}"
 SHA = r"[0-9a-f]{40}"
@@ -87,6 +78,19 @@ class Config:
     app_id: int
     installation_id: int
     key_file: Path
+    name: str = SAMPLE
+
+    @property
+    def check(self):
+        return "talos-rollout" if self.name == "talos" else "argocd-sample-rollout"
+
+    @property
+    def selector(self):
+        return "app.kubernetes.io/instance" if self.name == "talos" else "app.kubernetes.io/name"
+
+    @property
+    def container(self):
+        return "talos" if self.name == "talos" else "pause"
 
     @classmethod
     def from_env(cls, env):
@@ -103,13 +107,28 @@ class Config:
                 and all(matches(r"[1-9][0-9]{0,19}", value) for value in (app_id, installation_id))
                 and key_file.is_absolute()):
             raise ValueError
+        name = env.get("GITOPS_APPLICATION", SAMPLE)
+        if name == "talos":
+            values = json.loads(env["GITOPS_HELM_VALUES"])
+            if not isinstance(values, dict) or set(values) != {"databaseHost", "installationIds"}:
+                raise ValueError
+            ids = values["installationIds"]
+            if not (matches(r"[a-z0-9][a-z0-9.-]*", values["databaseHost"]) and isinstance(ids, list)
+                    and ids and all(matches(r"[1-9][0-9]{0,17}", i) for i in ids) and len(set(ids)) == len(ids)):
+                raise ValueError
+            helm = {"releaseName": name, "valuesObject": values}
+            pin = "talos-sentinel"
+        elif name == SAMPLE:
+            helm = {"valuesObject": {"imageRepository": image}}
+            pin = SAMPLE
+        else:
+            raise ValueError
+        helm["fileParameters"] = [{"name": "imageDigest", "path": f"$release/digests/{pin}.digest"}]
         sources = [
-            {"repoURL": chart, "targetRevision": digest, "path": ".",
-             "helm": {"fileParameters": [{"name": "imageDigest", "path": PIN_PATH}],
-                      "valuesObject": {"imageRepository": image}}},
+            {"repoURL": chart, "targetRevision": digest, "path": ".", "helm": helm},
             {"repoURL": f"https://github.com/{repo}.git", "targetRevision": RELEASE_REF, "ref": "release"},
         ]
-        return cls(sources, digest, image, repo, int(app_id), int(installation_id), key_file)
+        return cls(sources, digest, image, repo, int(app_id), int(installation_id), key_file, name)
 
 
 @dataclass(frozen=True)
@@ -125,13 +144,14 @@ class Observation:
     pod_uid: str
     conclusion: str
 
-    def human_output(self):
+    def human_output(self, name):
         success = self.conclusion == "success"
-        title = "Sample rollout is healthy" if success else "Sample rollout exceeded its progress deadline"
+        subject = "Talos" if name == "talos" else "Sample"
+        title = f"{subject} rollout is healthy" if success else f"{subject} rollout exceeded its progress deadline"
         reason = "Running manifest verified" if success else "ProgressDeadlineExceeded; intended manifest only"
         summary = (
             f"{reason}\n\n"
-            f"- Application: `{NAME}` (`{self.application_uid}`)\n"
+            f"- Application: `{name}` (`{self.application_uid}`)\n"
             f"- Release: `{self.release_sha}`\n"
             f"- Chart: `{self.chart_digest}`\n"
             f"- Image: `{self.image_digest}`\n"
@@ -162,15 +182,16 @@ def identity(obj, api_version, kind, namespace, name=None, *, typed_item=False):
 
 
 def application_release(config, app):
-    meta = identity(app, "argoproj.io/v1alpha1", "Application", "argocd", NAME)
+    meta = identity(app, "argoproj.io/v1alpha1", "Application", "argocd", config.name)
+    destination = {"server": "https://kubernetes.default.svc", "namespace": config.name}
     spec, status = app["spec"], app["status"]
-    require(spec["project"] == NAME and spec["destination"] == DESTINATION and spec["sources"] == config.sources
+    require(spec["project"] == config.name and spec["destination"] == destination and spec["sources"] == config.sources
             and not any(spec.get(field) for field in ("source", "sourceHydrator", "ignoreDifferences")))
 
     sync = status["sync"]
     revisions = sync["revisions"]
     require(sync["comparedTo"]["sources"] == config.sources
-            and sync["comparedTo"]["destination"] == DESTINATION and not sync["comparedTo"].get("ignoreDifferences")
+            and sync["comparedTo"]["destination"] == destination and not sync["comparedTo"].get("ignoreDifferences")
             and isinstance(revisions, list) and len(revisions) == 2 and revisions[0] == config.chart_digest
             and matches(SHA, revisions[1]))
     return ReleaseSnapshot(revisions[1], meta["uid"])
@@ -198,14 +219,25 @@ def application_target(config, app):
     selected = operation.get("resources", [])
     require(isinstance(selected, list))
     if selected:
-        deployment = {"group": "apps", "kind": "Deployment", "name": NAME}
+        deployment = {"group": "apps", "kind": "Deployment", "name": config.name}
         initiator = request["initiatedBy"]
         require(initiator["automated"] is True and not initiator.get("username")
-                and operation.get("sources") == config.sources
-                and selected in ([deployment], [dict(deployment, namespace=NAME)]))
-    [resource] = result["resources"]
+                and operation.get("sources") == config.sources)
+        normalized = [dict({"namespace": config.name, "group": ""}, **entry) for entry in selected]
+        deployment["namespace"] = config.name
+        service = {"namespace": "talos", "group": "", "kind": "Service", "name": "talos"}
+        require(normalized == [deployment] or (config.name == "talos" and
+                normalized in ([deployment, service], [service, deployment])))
+    resources = result["resources"]
+    if config.name == "talos" and len(selected) != 1:
+        [service] = [r for r in resources if r["kind"] == "Service"]
+        require(not service.get("group") and service["version"] == "v1" and service["name"] == "talos"
+                and service["namespace"] == "talos" and service["status"] == "Synced"
+                and service.get("syncPhase") == "Sync" and not service.get("hookType") and not service.get("images"))
+        resources = [r for r in resources if r["kind"] != "Service"]
+    [resource] = resources
     require(tuple(resource.get(key) for key in ("group", "version", "kind", "name", "namespace", "status"))
-            == ("apps", "v1", "Deployment", NAME, NAME, "Synced")
+            == ("apps", "v1", "Deployment", config.name, config.name, "Synced")
             and resource.get("syncPhase") == "Sync" and not resource.get("hookType"))
     # Argo records the target object's images for a non-prune sync task.
     [image] = resource["images"]
@@ -220,9 +252,35 @@ def controller(meta, api_version, kind):
     return reference["uid"], reference["name"]
 
 
-def one_image(spec):
+def talos_runtime(config, spec, container):
+    require(spec["serviceAccountName"] == "talos-runtime" and spec["automountServiceAccountToken"] is False
+            and not container.get("command") and not container.get("args") and not container.get("envFrom"))
+    [port] = container["ports"]
+    require(port["name"] == "http" and port["containerPort"] == 8080 and port.get("protocol", "TCP") == "TCP")
+    probe = container["readinessProbe"]
+    require(dict({"scheme": "HTTP"}, **probe["httpGet"]) == {"scheme": "HTTP", "path": "/readyz", "port": "http"}
+            and probe["periodSeconds"] == 5 and probe["timeoutSeconds"] == 2 and probe["failureThreshold"] == 1
+            and probe.get("successThreshold", 1) == 1 and not probe.get("initialDelaySeconds"))
+    values = config.sources[0]["helm"]["valuesObject"]
+    expected = {
+        "TALOS_INSTALLATIONS": ",".join(values["installationIds"]),
+        "TALOS_DATABASE_URL": f"postgres://talos@{values['databaseHost']}:5432/talos?sslrootcert=/run/talos/ca.pem",
+        "TALOS_LISTEN": "0.0.0.0:8080",
+        "TALOS_DATABASE_PASSWORD_FILE": "/run/talos/database-password",
+        "TALOS_WEBHOOK_SECRET_FILE": "/run/talos/webhook-secret",
+    }
+    settings = [e for e in container["env"] if e["name"].startswith("TALOS_")]
+    require(len(settings) == len(expected) and {e["name"]: e["value"] for e in settings} == expected)
+    require(container["volumeMounts"] == [{"name": "files", "mountPath": "/run/talos", "readOnly": True}]
+            and spec["volumes"] == [{"name": "files", "csi": {"driver": "secrets-store.csi.k8s.io",
+                "readOnly": True, "volumeAttributes": {"secretProviderClass": "talos-files"}}}])
+
+
+def one_image(config, spec):
     [container] = spec["containers"]
-    require(not spec.get("initContainers") and not spec.get("ephemeralContainers") and container["name"] == "pause")
+    require(not spec.get("initContainers") and not spec.get("ephemeralContainers") and container["name"] == config.container)
+    if config.name == "talos":
+        talos_runtime(config, spec, container)
     return container["image"]
 
 
@@ -243,13 +301,15 @@ def replica_counts(status, replicas, ready):
             and all(count(status.get(key, 0), ready) for key in ("readyReplicas", "availableReplicas")))
 
 
-def pod_matches(pod, labels, image, *, ready):
+def pod_matches(config, pod, labels, image, *, ready):
+    if config.name == "talos":
+        require(pod["metadata"]["labels"]["app.kubernetes.io/name"] == "talos")
     require(all(pod["metadata"]["labels"].get(key) == value for key, value in labels.items())
-            and one_image(pod["spec"]) == image)
+            and one_image(config, pod["spec"]) == image)
     status = pod["status"]
     [ready_condition] = [c["status"] for c in status["conditions"] if c["type"] == "Ready"]
     [container] = status["containerStatuses"]
-    require(container["name"] == "pause" and container["ready"] is ready
+    require(container["name"] == config.container and container["ready"] is ready
             and ready_condition == ("True" if ready else "False"))
     image_id = container.get("imageID", "")
     matches_manifest = image_id in (image, f"docker-pullable://{image}", f"containerd://{image}")
@@ -264,18 +324,19 @@ def pod_matches(pod, labels, image, *, ready):
                 and (matches_manifest or (image_id == "" and state_name == "waiting")))
 
 
-def rollout(deployment, replicasets, pods, image, health):
-    deploy = identity(deployment, "apps/v1", "Deployment", NAME, NAME)
+def rollout(config, deployment, replicasets, pods, image, health):
+    name = config.name
+    deploy = identity(deployment, "apps/v1", "Deployment", name, name)
     status, spec = deployment["status"], deployment["spec"]
     current_generation = generation(deploy, status)
     annotations = deploy["annotations"]
     revision = annotations[REVISION]
-    labels = {LABEL: NAME}
+    labels = {config.selector: name}
     failure = health == "Degraded"
-    require(annotations[TRACKING] == f"{NAME}:apps/Deployment:{NAME}/{NAME}"
+    require(annotations[TRACKING] == f"{name}:apps/Deployment:{name}/{name}"
             and matches(r"[1-9][0-9]*", revision) and not spec.get("paused") and count(spec["replicas"], 1)
             and spec["selector"] == {"matchLabels": labels} and count(status.get("updatedReplicas"), 1)
-            and one_image(spec["template"]["spec"]) == image)
+            and one_image(config, spec["template"]["spec"]) == image)
     if failure:
         [progress] = [c for c in status["conditions"] if c["type"] == "Progressing"]
         require(progress["status"] == "False" and progress["reason"] == "ProgressDeadlineExceeded")
@@ -284,9 +345,9 @@ def rollout(deployment, replicasets, pods, image, health):
     target = None
     known = set()
     for rs in replicasets:
-        meta = identity(rs, "apps/v1", "ReplicaSet", NAME, typed_item=True)
+        meta = identity(rs, "apps/v1", "ReplicaSet", name, typed_item=True)
         key = (meta["uid"], meta["name"])
-        require(meta["uid"] not in known and controller(meta, "apps/v1", "Deployment") == (deploy["uid"], NAME))
+        require(meta["uid"] not in known and controller(meta, "apps/v1", "Deployment") == (deploy["uid"], name))
         known.add(meta["uid"])
         rs_spec, rs_status = rs["spec"], rs["status"]
         generation(meta, rs_status)
@@ -297,7 +358,7 @@ def rollout(deployment, replicasets, pods, image, health):
             require(replica_counts(rs_status, 0, 0))
             continue
 
-        rs_image = one_image(rs_spec["template"]["spec"])
+        rs_image = one_image(config, rs_spec["template"]["spec"])
         if candidate:
             require(target is None and rs_image == image)
             target = key
@@ -319,12 +380,12 @@ def rollout(deployment, replicasets, pods, image, health):
     target_pod_uid = None
     seen_pods = set()
     for pod in pods:
-        meta = identity(pod, "v1", "Pod", NAME, typed_item=True)
+        meta = identity(pod, "v1", "Pod", name, typed_item=True)
         require(meta["uid"] not in seen_pods)
         seen_pods.add(meta["uid"])
         key = controller(meta, "apps/v1", "ReplicaSet")
         hashed_labels, rs_image, ready = active.pop(key)
-        pod_matches(pod, hashed_labels, rs_image, ready=ready)
+        pod_matches(config, pod, hashed_labels, rs_image, ready=ready)
         if key == target:
             target_pod_uid = meta["uid"]
     require(target_pod_uid is not None)
@@ -341,19 +402,40 @@ def unchanged(kube, path, previous):
     return isinstance(current, dict) and all(current.get(key) == previous[key] for key in ("uid", "resourceVersion"))
 
 
+def talos_service(service):
+    meta = identity(service, "v1", "Service", "talos", "talos")
+    spec = service["spec"]
+    [port] = spec["ports"]
+    require(meta["annotations"][TRACKING] == "talos:/Service:talos/talos"
+            and spec["type"] == "ClusterIP" and not spec.get("externalIPs") and spec["clusterIP"]
+            and spec["clusterIP"] != "None" and not spec.get("publishNotReadyAddresses")
+            and spec["selector"] == {"app.kubernetes.io/instance": "talos"}
+            and port["name"] == "http" and port["port"] == 8080 and port["targetPort"] == "http"
+            and port["protocol"] == "TCP")
+    return meta
+
+
 def observe(config, kube):
     release = None
+    name = config.name
+    app_path = f"/apis/argoproj.io/v1alpha1/namespaces/argocd/applications/{name}"
+    apps = f"/apis/apps/v1/namespaces/{name}"
+    deployment_path = f"{apps}/deployments/{name}"
+    selector = "?" + urlencode({"labelSelector": f"{config.selector}={name}"})
+    service_path = "/api/v1/namespaces/talos/services/talos"
     try:
-        app = kube("GET", APP_PATH)
+        app = kube("GET", app_path)
         release = application_release(config, app)
         image, finished, health = application_target(config, app)
-        deployment = kube("GET", DEPLOYMENT_PATH)
-        replicasets = items(kube("GET", RS_PATH + SELECTOR), "apps/v1", "ReplicaSetList")
-        pods = items(kube("GET", POD_PATH + SELECTOR), "v1", "PodList")
-        workload = rollout(deployment, replicasets, pods, image, health)
+        if name == "talos":
+            service = talos_service(kube("GET", service_path))
+        deployment = kube("GET", deployment_path)
+        replicasets = items(kube("GET", f"{apps}/replicasets{selector}"), "apps/v1", "ReplicaSetList")
+        pods = items(kube("GET", f"/api/v1/namespaces/{name}/pods{selector}"), "v1", "PodList")
+        workload = rollout(config, deployment, replicasets, pods, image, health)
         # Bracket the separate workload reads with checks for concurrent changes.
         try:
-            latest = kube("GET", APP_PATH)
+            latest = kube("GET", app_path)
             latest_release = application_release(config, latest)
         except ResponseError as error:
             if error.status != 404:
@@ -365,7 +447,8 @@ def observe(config, kube):
             return None
         if (latest_release.application_uid != release.application_uid
                 or latest["metadata"]["resourceVersion"] != app["metadata"]["resourceVersion"]
-                or not unchanged(kube, DEPLOYMENT_PATH, deployment["metadata"])):
+                or not unchanged(kube, deployment_path, deployment["metadata"])
+                or (name == "talos" and not unchanged(kube, service_path, service))):
             return latest_release
         observation = Observation(release.release_sha, config.chart_digest, image.split("@", 1)[1], finished,
                                   release.application_uid, *workload)
@@ -440,19 +523,19 @@ def app_jwt(config):
 def check_runs(config, github, token, release_sha):
     path = f"/repos/{config.github_repository}/commits/{release_sha}/check-runs"
     for page in range(1, 11):
-        params = urlencode({"check_name": CHECK, "app_id": config.app_id, "filter": "all", "per_page": 100, "page": page})
+        params = urlencode({"check_name": config.check, "app_id": config.app_id, "filter": "all", "per_page": 100, "page": page})
         runs = github("GET", f"{path}?{params}", token)["check_runs"]
         if not isinstance(runs, list) or len(runs) > 100:
             raise DependencyError
         for run in runs:
-            if run["name"] != CHECK or run.get("app") is None:
+            if run["name"] != config.check or run.get("app") is None:
                 continue
             app_id = run["app"]["id"]
             if type(app_id) is not int or app_id <= 0:
                 raise DependencyError
             if app_id != config.app_id:
                 continue
-            if (run.get("head_sha") != release_sha or run.get("external_id") != f"{NAME}:{release_sha}"
+            if (run.get("head_sha") != release_sha or run.get("external_id") != f"{config.name}:{release_sha}"
                     or type(run.get("id")) is not int or run["id"] <= 0):
                 raise DependencyError
             yield run
@@ -476,7 +559,7 @@ def evidence_for(config, release, observation):
         values = dict.fromkeys(field.name for field in dataclass_fields(Observation))
         values.update(release_sha=release.release_sha, chart_digest=config.chart_digest,
                       application_uid=release.application_uid, conclusion="neutral")
-    return dict(values, schema=1, application=NAME, image_repository=config.image_repository, reason=reason)
+    return dict(values, schema=1, application=config.name, image_repository=config.image_repository, reason=reason)
 
 
 def utc_second(value):
@@ -542,11 +625,11 @@ def publish(config, kube, github, token, release):
     previous_failure = prior["observed_at"] if same and semantic["conclusion"] == "failure" else None
     evidence = dict(semantic, observed_at=now.isoformat(timespec="seconds").replace("+00:00", "Z"),
                     previous_failure_at=previous_failure)
-    output = observation.human_output() if observation is not None else {
-        "title": "Sample rollout could not be confirmed",
+    output = observation.human_output(config.name) if observation is not None else {
+        "title": "Rollout could not be confirmed",
         "summary": "Current rollout evidence is inconclusive for this release.",
     }
-    fields = {"name": CHECK, "external_id": f"{NAME}:{release.release_sha}", "status": "completed",
+    fields = {"name": config.check, "external_id": f"{config.name}:{release.release_sha}", "status": "completed",
               "conclusion": semantic["conclusion"],
               "output": dict(output, text=json.dumps(evidence, sort_keys=True, separators=(",", ":")))}
     path = f"/repos/{config.github_repository}/check-runs"
