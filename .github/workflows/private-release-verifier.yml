@@ -1,0 +1,30 @@
+name: Private release verifier
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/private-release-verifier.yml'
+      - '.github/scripts/argo_cd_sample_promotion.py'
+      - '.github/scripts/private_release.py'
+      - '.github/scripts/test_private_release.py'
+
+permissions:
+  contents: read
+
+jobs:
+  verify-fixtures:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Verify synthetic release evidence
+        env:
+          SPDX_SCHEMA: ${{ runner.temp }}/spdx.json
+        run: |
+          curl -fsSL --retry 5 -o "$SPDX_SCHEMA" \
+            https://raw.githubusercontent.com/spdx/spdx-spec/aadf3b0b8dbbabdb4d880b0fc714255fea436ff7/schemas/spdx-schema.json
+          python3 -m venv "$RUNNER_TEMP/verify"
+          "$RUNNER_TEMP/verify/bin/pip" install cryptography==51.0.1 jsonschema==4.26.0
+          "$RUNNER_TEMP/verify/bin/python" -B -m unittest discover -s .github/scripts -p 'test_*release.py' -v
