@@ -16,14 +16,21 @@ if [[ ${1:-} != --inside ]]; then
       jq -erj fromjson > "$work/$scope.hcl"
   done
   cmp "$root/administrator.hcl" "$work/default.hcl"
+  install -m 755 "$BAO_BINARY" "$work/bao"
+  install -m 755 "${BASH_SOURCE[0]}" "$work/check-identity-metadata-access.sh"
   sandbox=(bwrap)
-  if [[ ${1:-} == --hosted-runner ]]; then sandbox=(sudo -n /usr/bin/bwrap); fi
+  if [[ ${1:-} == --hosted-runner ]]; then
+    sandbox=(sudo -n /usr/bin/bwrap)
+    chmod 644 "$work"/*.hcl
+    chmod 755 "$work"
+  fi
   "${sandbox[@]}" --unshare-all --uid 0 --gid 0 --clearenv --ro-bind /usr /usr \
     --symlink usr/bin /bin --symlink usr/lib /lib --symlink usr/lib64 /lib64 \
     --ro-bind /etc/hosts /etc/hosts --proc /proc --dev /dev --tmpfs /tmp \
-    --bind "$work" /tmp/fixture --ro-bind "$root/scripts" /tmp/source --ro-bind "$BAO_BINARY" /tmp/bao \
-    --setenv PATH /tmp:/usr/bin --setenv HOME /tmp/fixture \
-    /usr/bin/bash /tmp/source/check-identity-metadata-access.sh --inside
+    --dir /tmp/fixture --ro-bind "$work" /tmp/input \
+    --chdir /tmp/fixture \
+    --setenv PATH /tmp/input:/usr/bin --setenv HOME /tmp/fixture \
+    /usr/bin/bash /tmp/input/check-identity-metadata-access.sh --inside
   exit
 fi
 
@@ -42,7 +49,7 @@ done
 bao status >/dev/null
 bao secrets enable -path=kv -version=2 kv > /tmp/fixture/mount-result
 bao kv put kv/kubernetes/other-cluster/identity uid=synthetic > /tmp/fixture/seed-result
-bao policy write fixture-administrator /tmp/fixture/default.hcl > /tmp/fixture/policy-result
+bao policy write fixture-administrator /tmp/input/default.hcl > /tmp/fixture/policy-result
 operator=$(bao token create -policy=fixture-administrator -no-default-policy -field=token)
 bao secrets enable database >/dev/null
 bao write database/config/fixture plugin_name=postgresql-database-plugin \
@@ -65,7 +72,7 @@ deny() {
 }
 deny read kv/metadata/kubernetes/test-cluster/identity
 deny write kv/metadata/kubernetes/test-cluster/identity cas_required=true
-bao policy write fixture-administrator /tmp/fixture/exact.hcl > /tmp/fixture/policy-result
+bao policy write fixture-administrator /tmp/input/exact.hcl > /tmp/fixture/policy-result
 BAO_TOKEN="$operator" bao write kv/metadata/kubernetes/test-cluster/identity cas_required=true > /tmp/fixture/write-result
 BAO_TOKEN="$operator" bao read -format=json kv/metadata/kubernetes/test-cluster/identity | \
   jq -e '.data.cas_required == true and .data.current_version == 0' >/dev/null
@@ -76,6 +83,6 @@ deny read kv/metadata/kubernetes/other-cluster/identity
 deny write kv/metadata/kubernetes/other-cluster/identity cas_required=true
 deny read kv/data/kubernetes/test-cluster/identity
 deny write kv/data/kubernetes/test-cluster/identity uid=different
-bao policy write fixture-administrator /tmp/fixture/default.hcl > /tmp/fixture/policy-result
+bao policy write fixture-administrator /tmp/input/default.hcl > /tmp/fixture/policy-result
 deny read kv/metadata/kubernetes/test-cluster/identity
 printf '%s\n' 'Exact metadata grant passed over local TLS: default/grant-removal denial, permitted missing-record creation/read/update, denied deletion, other-record and secret-value access. No production credentials or API used.'
