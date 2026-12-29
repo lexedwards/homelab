@@ -16,7 +16,11 @@ if [[ ${1:-} != --inside ]]; then
       jq -erj fromjson > "$work/$scope.hcl"
   done
   cmp "$root/administrator.hcl" "$work/default.hcl"
-  bwrap --unshare-all --uid 0 --gid 0 --clearenv --ro-bind / / --proc /proc --dev /dev --tmpfs /tmp \
+  sandbox=(bwrap)
+  if [[ ${1:-} == --hosted-runner ]]; then sandbox=(sudo -n /usr/bin/bwrap); fi
+  "${sandbox[@]}" --unshare-all --uid 0 --gid 0 --clearenv --ro-bind /usr /usr \
+    --symlink usr/bin /bin --symlink usr/lib /lib --symlink usr/lib64 /lib64 \
+    --ro-bind /etc/hosts /etc/hosts --proc /proc --dev /dev --tmpfs /tmp \
     --bind "$work" /tmp/fixture --ro-bind "$root/scripts" /tmp/source --ro-bind "$BAO_BINARY" /tmp/bao \
     --setenv PATH /tmp:/usr/bin --setenv HOME /tmp/fixture \
     /usr/bin/bash /tmp/source/check-identity-metadata-access.sh --inside

@@ -33,4 +33,4 @@ jobs:
             https://github.com/openbao/openbao/releases/download/v2.7.2/openbao_2.7.2_linux_amd64.tar.gz
           echo "582b1f3c2fdc5afd443b2d57a225ef654de75adea609fdb66731fd582a9cbc96  $RUNNER_TEMP/bao.tar.gz" | sha256sum -c -
           tar -xzf "$RUNNER_TEMP/bao.tar.gz" -C "$RUNNER_TEMP" bao
-          make identity-metadata-check BAO_BINARY="$RUNNER_TEMP/bao"
+          BAO_BINARY="$RUNNER_TEMP/bao" bash scripts/check-identity-metadata-access.sh --hosted-runner
