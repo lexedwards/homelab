@@ -86,9 +86,10 @@ def released_build(github, producer, workflow_id, *, pinned=None):
 class Registry:
     def fetch(self, kind, ref):
         env = {key: os.environ[key] for key in ("HOME", "PATH", "DOCKER_CONFIG") if key in os.environ}
+        args = ["manifest", "fetch", "--descriptor"] if kind == "descriptor" else [kind, "fetch", "--output", "-"]
         with TemporaryFile() as output:
             result = subprocess.run(
-                ["prlimit", f"--fsize={MAX_BYTES}", "--", "oras", kind, "fetch", "--output", "-", ref],
+                ["prlimit", f"--fsize={MAX_BYTES}", "--", "oras", *args, ref],
                 env=env, stdout=output, stderr=subprocess.DEVNULL, timeout=90,
             )
             require(result.returncode == 0, "Cannot fetch registry evidence.")
@@ -181,8 +182,16 @@ def _verify(github, registry, producer, workflow_id, chart, key, schema, pinned)
             "Expected a single OCI image manifest.")
     config = json.loads(content(registry, producer.image, manifest["config"]["digest"]), object_pairs_hook=unique_object)
     require(config["os"] == "linux" and config["architecture"] == "amd64", "Unsupported image platform.")
-    helm = json.loads(content(registry, chart, package, "manifest"), object_pairs_hook=unique_object)
-    require(helm["mediaType"] == MANIFEST and helm["config"]["mediaType"] == "application/vnd.cncf.helm.config.v1+json",
+    raw = content(registry, chart, package, "manifest")
+    helm = json.loads(raw, object_pairs_hook=unique_object)
+    if "mediaType" not in helm:
+        descriptor = json.loads(registry.fetch("descriptor", f"{chart}@{package}"), object_pairs_hook=unique_object)
+        require(descriptor["digest"] == package and descriptor["size"] == len(raw)
+                and descriptor["mediaType"] == MANIFEST, "Unexpected Helm chart descriptor.")
+    require(helm.get("mediaType", MANIFEST) == MANIFEST and helm["schemaVersion"] == 2
+            and helm["config"]["mediaType"] == "application/vnd.cncf.helm.config.v1+json"
+            and isinstance(helm["layers"], list) and len(helm["layers"]) == 1
+            and helm["layers"][0]["mediaType"] == "application/vnd.cncf.helm.chart.content.v1.tar+gzip",
             "Expected an OCI Helm chart.")
     require(released_build(github, producer, workflow_id, pinned=pinned) == build,
             "Producer changed during verification.")

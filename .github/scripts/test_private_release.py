@@ -30,6 +30,8 @@ class Registry:
         return {"digest": digest, "size": len(raw)}
 
     def fetch(self, kind, ref):
+        if kind == "descriptor":
+            return json.dumps(self.descriptor).encode()
         return self.objects[ref]
 
 
@@ -78,8 +80,10 @@ class PrivateRelease(unittest.TestCase):
         self.manifest = dict(mediaType="application/vnd.oci.image.manifest.v1+json",
                              config=self.config | {"mediaType": "application/vnd.oci.image.config.v1+json"})
         self.image = self.registry.store(IMAGE, self.manifest)["digest"]
-        self.chart = self.registry.store(CHART, dict(mediaType=self.manifest["mediaType"],
-            config={"mediaType": "application/vnd.cncf.helm.config.v1+json"}))["digest"]
+        self.helm = dict(schemaVersion=2, mediaType=self.manifest["mediaType"],
+                         config={"mediaType": "application/vnd.cncf.helm.config.v1+json"},
+                         layers=[{"mediaType": "application/vnd.cncf.helm.chart.content.v1.tar+gzip"}])
+        self.chart = self.registry.store(CHART, self.helm)["digest"]
         image = {"name": IMAGE, "digest": {"sha256": self.image[7:]}}
         chart = {"name": CHART, "digest": {"sha256": self.chart[7:]}}
         self.definition = {
@@ -165,6 +169,29 @@ class PrivateRelease(unittest.TestCase):
         self.registry.objects[f"{IMAGE}@{self.image}"] += b" "
         with self.assertRaises(Rejected):
             self.check()
+
+    def test_helm_can_omit_the_inline_manifest_type(self):
+        del self.helm["mediaType"]
+        self.registry.descriptor = self.registry.store(CHART, self.helm) | {"mediaType": self.manifest["mediaType"]}
+        chart = self.registry.descriptor["digest"]
+        self.bundle[0]["subject"][1]["digest"]["sha256"] = chart[7:]
+        self.assertEqual(self.check()["chart"], chart)
+        for key, bad in (("digest", self.image), ("size", 0), ("mediaType", "application/octet-stream")):
+            with self.subTest(key=key), self.assertRaisesRegex(Rejected, "descriptor"):
+                old, self.registry.descriptor[key] = self.registry.descriptor[key], bad
+                try:
+                    self.check()
+                finally:
+                    self.registry.descriptor[key] = old
+
+    def test_reject_conflicting_chart_types_even_when_signed(self):
+        for change in (dict(mediaType="application/vnd.oci.image.index.v1+json"),
+                       dict(schemaVersion=1), dict(layers=[]),
+                       dict(layers=[{"mediaType": "application/octet-stream"}])):
+            with self.subTest(change=change), self.assertRaisesRegex(Rejected, "Helm chart"):
+                chart = self.registry.store(CHART, self.helm | change)["digest"]
+                self.bundle[0]["subject"][1]["digest"]["sha256"] = chart[7:]
+                self.check()
 
     def test_wrong_platform_even_with_valid_signature(self):
         config = self.registry.store(IMAGE, dict(os="linux", architecture="arm64"))
