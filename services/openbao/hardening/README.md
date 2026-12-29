@@ -92,6 +92,23 @@ Disabling a mount can revoke consumer leases; removing the policy can lock out
 administrators. These guards do not protect against direct API writes or deleting
 declarations. Preserve independent unseal custody and emergency recovery access.
 
+### Check database names before enrollment
+
+Use the existing administrator to check for name conflicts in the shared
+database engine. Inspect the results privately:
+
+```bash
+bao list database/config
+bao list database/roles
+bao list database/static-roles
+```
+
+These grants list connection, dynamic role and static role names only.
+They do not grant access to definitions, issued credentials or rotation.
+Stop if a name is in use or a request is denied. Confirm the mount and
+permissions before treating an empty list as evidence of an unused name.
+The disposable `identity-metadata-check` also verifies these boundaries.
+
 ### Exact identity-metadata management
 
 `identity_metadata_paths` defaults to an empty set and leaves the base policy

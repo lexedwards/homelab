@@ -40,6 +40,19 @@ bao secrets enable -path=kv -version=2 kv > /tmp/fixture/mount-result
 bao kv put kv/kubernetes/other-cluster/identity uid=synthetic > /tmp/fixture/seed-result
 bao policy write fixture-administrator /tmp/fixture/default.hcl > /tmp/fixture/policy-result
 operator=$(bao token create -policy=fixture-administrator -no-default-policy -field=token)
+bao secrets enable database >/dev/null
+bao write database/config/fixture plugin_name=postgresql-database-plugin \
+  connection_url='postgresql://{{username}}:{{password}}@localhost:5432/postgres' \
+  username=fixture password=synthetic verify_connection=false allowed_roles=fixture >/dev/null
+BAO_TOKEN="$operator" bao list -format=json database/config | jq -e '. == ["fixture"]' >/dev/null
+for collection in config roles static-roles; do
+  [[ $(bao token capabilities "$operator" "database/$collection/") == list ]]
+  [[ $(bao token capabilities "$operator" "database/$collection/fixture") == deny ]]
+done
+for endpoint in creds static-creds rotate-role rotate-root reset; do
+  [[ $(bao token capabilities "$operator" "database/$endpoint/fixture") == deny ]]
+done
+echo 'Database inventory is list-only; connection details, role definitions, credentials and rotation remain denied.'
 deny() {
   if BAO_TOKEN="$operator" bao "$@" > /tmp/fixture/denied-result 2>&1; then
     printf '%s\n' 'Expected metadata/value denial was not enforced.' >&2

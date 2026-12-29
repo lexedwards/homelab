@@ -37,3 +37,15 @@ path "sys/capabilities-self" {
 path "kv/metadata/*" {
   capabilities = ["list"]
 }
+
+path "database/config" {
+  capabilities = ["list"]
+}
+
+path "database/roles" {
+  capabilities = ["list"]
+}
+
+path "database/static-roles" {
+  capabilities = ["list"]
+}
