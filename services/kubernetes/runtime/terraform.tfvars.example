@@ -129,6 +129,7 @@
 #   chart_digest           =
 #   image_repository       =
 #   database_host          =
+#   otlp_endpoint          =
 #   installation_ids       = []
 #   suspend                = true
 # }

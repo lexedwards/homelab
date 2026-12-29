@@ -110,7 +110,12 @@ class Config:
         name = env.get("GITOPS_APPLICATION", SAMPLE)
         if name == "talos":
             values = json.loads(env["GITOPS_HELM_VALUES"])
-            if not isinstance(values, dict) or set(values) != {"databaseHost", "installationIds"}:
+            if not isinstance(values, dict) or set(values) != {"databaseHost", "installationIds", "otlpEndpoint"}:
+                raise ValueError
+            endpoint = values["otlpEndpoint"]
+            if not (matches(r"http://[a-z0-9.-]{1,253}:4318", endpoint)
+                    and all(matches(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", label)
+                            for label in endpoint.removeprefix("http://").removesuffix(":4318").split("."))):
                 raise ValueError
             ids = values["installationIds"]
             if not (matches(r"[a-z0-9][a-z0-9.-]*", values["databaseHost"]) and isinstance(ids, list)
@@ -268,8 +273,9 @@ def talos_runtime(config, spec, container):
         "TALOS_LISTEN": "0.0.0.0:8080",
         "TALOS_DATABASE_PASSWORD_FILE": "/run/talos/database-password",
         "TALOS_WEBHOOK_SECRET_FILE": "/run/talos/webhook-secret",
+        "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT": values["otlpEndpoint"] + "/v1/traces",
     }
-    settings = [e for e in container["env"] if e["name"].startswith("TALOS_")]
+    settings = [e for e in container["env"] if e["name"].startswith(("TALOS_", "OTEL_"))]
     require(len(settings) == len(expected) and {e["name"]: e["value"] for e in settings} == expected)
     require(container["volumeMounts"] == [{"name": "files", "mountPath": "/run/talos", "readOnly": True}]
             and spec["volumes"] == [{"name": "files", "csi": {"driver": "secrets-store.csi.k8s.io",
