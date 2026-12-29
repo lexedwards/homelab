@@ -3,3 +3,10 @@
 # openbao_address =
 # identity_metadata_paths = []
 # Add only explicitly approved exact Kubernetes identity metadata record paths.
+
+# Optional: temporary PostgreSQL enrollment policy. Omit between enrollments.
+# database_enrollment = null
+# database_enrollment = {
+#   service =
+#   host    =
+# }
