@@ -126,7 +126,9 @@ OpenBao grants access to the entire record, even for a single CSI field.
 Set `argo_cd_talos_reporter` in ignored runtime inputs. Copy the private
 repository slug, untagged image and chart repositories, chart digest,
 database hostname and ordered installation ID strings from the reviewed
-delivery policy. Omit `oci://` from the chart repository. Pin a tool image
+delivery policy. Set `otlp_endpoint` to the policy's `otlpEndpoint` without
+the trace path. The reporter checks the full trace URL on the workload.
+Omit `oci://` from the chart repository. Pin a tool image
 with Python 3.11 or later, OpenSSL and trusted CA certificates that the
 worker can pull. Set `key_path` to the dedicated KV-v2 data path. Keep the
 key itself out of OpenTofu. Leave `suspend` true.

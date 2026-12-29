@@ -700,7 +700,8 @@ class ReporterTest(ReporterFixture):
 class TalosReporterTest(ReporterFixture):
     def setUp(self):
         super().setUp()
-        values = {"databaseHost": "db.example.invalid", "installationIds": ["123"]}
+        values = {"databaseHost": "db.example.invalid", "installationIds": ["123"],
+                  "otlpEndpoint": "http://collector.example.invalid:4318"}
         self.config = reporter.Config.from_env(dict(ENV, GITOPS_APPLICATION="talos",
                                                     GITOPS_HELM_VALUES=json.dumps(values)))
         self.kube.objects = json.loads(json.dumps(cluster()).replace(NAME, "talos").replace('"pause"', '"talos"'))
@@ -732,6 +733,7 @@ class TalosReporterTest(ReporterFixture):
                 {"name": "TALOS_LISTEN", "value": "0.0.0.0:8080"},
                 {"name": "TALOS_DATABASE_PASSWORD_FILE", "value": "/run/talos/database-password"},
                 {"name": "TALOS_WEBHOOK_SECRET_FILE", "value": "/run/talos/webhook-secret"},
+                {"name": "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT", "value": "http://collector.example.invalid:4318/v1/traces"},
             ]
             spec["containers"][0]["volumeMounts"] = [{"name": "files", "mountPath": "/run/talos", "readOnly": True}]
             spec["volumes"] = [{"name": "files", "csi": {"driver": "secrets-store.csi.k8s.io",
@@ -765,6 +767,7 @@ class TalosReporterTest(ReporterFixture):
         self.assertEqual(evidence["chart_digest"], CHART_DIGEST)
         self.assertEqual(evidence["image_digest"], IMAGE_DIGEST)
         self.assertNotIn("db.example.invalid", repr(check))
+        self.assertNotIn("collector.example.invalid", repr(check))
         self.assertEqual(self.github.requests[0][2]["permissions"], {"checks": "write"})
 
     def test_mismatched_rollout_cannot_publish(self):
@@ -781,6 +784,9 @@ class TalosReporterTest(ReporterFixture):
             lambda: self.pod["spec"]["containers"][0]["readinessProbe"]["httpGet"].update(path="/livez"),
             lambda: self.pod["spec"]["containers"][0]["readinessProbe"]["httpGet"].update(host="other"),
             lambda: self.pod["spec"]["containers"][0]["env"][0].update(value="456"),
+            lambda: self.pod["spec"]["containers"][0]["env"][-1].update(value="http://other.invalid:4318/v1/traces"),
+            lambda: self.pod["spec"]["containers"][0]["env"].pop(),
+            lambda: self.pod["spec"]["containers"][0]["env"].append({"name": "OTEL_EXPORTER_OTLP_ENDPOINT", "value": "other"}),
             lambda: self.rs["spec"]["template"]["spec"]["containers"][0]["env"][1].update(value="postgres://other"),
             lambda: self.deployment["spec"]["template"]["spec"]["containers"][0].update(command=["other"]),
             lambda: self.pod["spec"]["volumes"][0]["csi"]["volumeAttributes"].update(secretProviderClass="other"),

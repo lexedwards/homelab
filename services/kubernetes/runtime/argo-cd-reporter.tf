@@ -36,6 +36,7 @@ variable "argo_cd_talos_reporter" {
     chart_digest           = string
     image_repository       = string
     database_host          = string
+    otlp_endpoint          = string
     installation_ids       = list(string)
     suspend                = optional(bool, true)
   })
@@ -68,6 +69,10 @@ variable "argo_cd_talos_reporter" {
         can(regex("^ghcr\\.io/[a-z0-9]+([._-][a-z0-9]+)*(/[a-z0-9]+([._-][a-z0-9]+)*)+$", repo))
       ]) &&
       can(regex("^sha256:[0-9a-f]{64}$", var.argo_cd_talos_reporter.chart_digest)) &&
+      can(regex("^http://[a-z0-9.-]{1,253}:4318$", var.argo_cd_talos_reporter.otlp_endpoint)) &&
+      alltrue([for label in split(".", trimsuffix(trimprefix(var.argo_cd_talos_reporter.otlp_endpoint, "http://"), ":4318")) :
+        can(regex("^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$", label))
+      ]) &&
       length(var.argo_cd_talos_reporter.database_host) <= 253 &&
       alltrue([for label in split(".", var.argo_cd_talos_reporter.database_host) :
         can(regex("^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$", label))
@@ -101,6 +106,7 @@ locals {
       GITOPS_IMAGE_REPOSITORY  = var.argo_cd_talos_reporter.image_repository
       GITOPS_HELM_VALUES = jsonencode({
         databaseHost    = var.argo_cd_talos_reporter.database_host
+        otlpEndpoint    = var.argo_cd_talos_reporter.otlp_endpoint
         installationIds = var.argo_cd_talos_reporter.installation_ids
       })
     }

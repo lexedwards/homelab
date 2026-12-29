@@ -328,6 +328,7 @@ run "talos_reporter_has_an_independent_identity_and_private_destination" {
       chart_digest           = "sha256:${sha256("chart")}"
       image_repository       = "ghcr.io/example/app"
       database_host          = "db.example.invalid"
+      otlp_endpoint          = "http://collector.example.invalid:4318"
       installation_ids       = ["123", "456"]
     }
   }
@@ -362,7 +363,7 @@ run "talos_reporter_has_an_independent_identity_and_private_destination" {
         GITOPS_GITHUB_APP_KEY_FILE    = "/run/gitops/github-app.pem"
         GITOPS_GITHUB_INSTALLATION_ID = "202"
         GITOPS_GITHUB_REPOSITORY      = "example/delivery"
-        GITOPS_HELM_VALUES            = jsonencode({ databaseHost = "db.example.invalid", installationIds = ["123", "456"] })
+        GITOPS_HELM_VALUES            = jsonencode({ databaseHost = "db.example.invalid", installationIds = ["123", "456"], otlpEndpoint = "http://collector.example.invalid:4318" })
         GITOPS_IMAGE_REPOSITORY       = "ghcr.io/example/app"
       }
     )
@@ -400,6 +401,7 @@ run "talos_reporter_cannot_share_the_gateway_credential" {
       chart_digest           = "sha256:${sha256("chart")}"
       image_repository       = "ghcr.io/example/app"
       database_host          = "db.example.invalid"
+      otlp_endpoint          = "http://collector.example.invalid:4318"
       installation_ids       = ["123"]
     }
   }
