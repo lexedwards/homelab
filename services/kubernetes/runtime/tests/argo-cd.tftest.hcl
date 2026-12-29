@@ -363,8 +363,16 @@ run "talos_reporter_has_an_independent_identity_and_private_destination" {
         GITOPS_GITHUB_APP_KEY_FILE    = "/run/gitops/github-app.pem"
         GITOPS_GITHUB_INSTALLATION_ID = "202"
         GITOPS_GITHUB_REPOSITORY      = "example/delivery"
-        GITOPS_HELM_VALUES            = jsonencode({ databaseHost = "db.example.invalid", installationIds = ["123", "456"], otlpEndpoint = "http://collector.example.invalid:4318" })
-        GITOPS_IMAGE_REPOSITORY       = "ghcr.io/example/app"
+        GITOPS_HELM_VALUES = jsonencode({
+          databaseHost    = "db.example.invalid"
+          installationIds = ["123", "456"]
+          otlpEndpoint    = "http://collector.example.invalid:4318"
+          nodeSelector = {
+            "homelab.io/role"                                      = "worker"
+            "homelab.node-restriction.kubernetes.io/secrets-ready" = "true"
+          }
+        })
+        GITOPS_IMAGE_REPOSITORY = "ghcr.io/example/app"
       }
     )
     error_message = "Talos must start suspended and bind the private policy and Checks installation."

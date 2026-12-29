@@ -128,6 +128,9 @@ repository slug, untagged image and chart repositories, chart digest,
 database hostname and ordered installation ID strings from the reviewed
 delivery policy. Set `otlp_endpoint` to the policy's `otlpEndpoint` without
 the trace path. The reporter checks the full trace URL on the workload.
+Set `legacy_placement = true` only for the original chart that embeds
+worker labels and rejects `nodeSelector`. Both modes check that the
+Deployment, ReplicaSet and Pod select Linux amd64 workers with secret access.
 Omit `oci://` from the chart repository. Pin a tool image
 with Python 3.11 or later, OpenSSL and trusted CA certificates that the
 worker can pull. Set `key_path` to the dedicated KV-v2 data path. Keep the
