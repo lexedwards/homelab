@@ -37,6 +37,7 @@ variable "argo_cd_talos_reporter" {
     image_repository       = string
     database_host          = string
     otlp_endpoint          = string
+    legacy_placement       = optional(bool, false)
     installation_ids       = list(string)
     suspend                = optional(bool, true)
   })
@@ -104,11 +105,16 @@ locals {
       GITOPS_CHART_REPOSITORY  = "oci://${var.argo_cd_talos_reporter.chart_repository}"
       GITOPS_CHART_DIGEST      = var.argo_cd_talos_reporter.chart_digest
       GITOPS_IMAGE_REPOSITORY  = var.argo_cd_talos_reporter.image_repository
-      GITOPS_HELM_VALUES = jsonencode({
+      GITOPS_HELM_VALUES = jsonencode(merge({
         databaseHost    = var.argo_cd_talos_reporter.database_host
         otlpEndpoint    = var.argo_cd_talos_reporter.otlp_endpoint
         installationIds = var.argo_cd_talos_reporter.installation_ids
-      })
+        }, var.argo_cd_talos_reporter.legacy_placement ? {} : {
+        nodeSelector = {
+          "homelab.io/role"                                      = "worker"
+          "homelab.node-restriction.kubernetes.io/secrets-ready" = "true"
+        }
+      }))
     }
   }
   reporters = { for key, name in local.reporter_names : key => name

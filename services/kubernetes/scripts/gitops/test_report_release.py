@@ -722,6 +722,9 @@ class TalosReporterTest(ReporterFixture):
         for spec in (self.deployment["spec"]["template"]["spec"], self.rs["spec"]["template"]["spec"],
                      self.pod["spec"]):
             spec.update(serviceAccountName="talos-runtime", automountServiceAccountToken=False)
+            spec["nodeSelector"] = {"kubernetes.io/arch": "amd64", "kubernetes.io/os": "linux",
+                                    "homelab.io/role": "worker",
+                                    "homelab.node-restriction.kubernetes.io/secrets-ready": "true"}
             spec["containers"][0]["ports"] = [{"name": "http", "containerPort": 8080, "protocol": "TCP"}]
             spec["containers"][0]["readinessProbe"] = {
                 "httpGet": {"path": "/readyz", "port": "http", "scheme": "HTTP"},
@@ -756,6 +759,14 @@ class TalosReporterTest(ReporterFixture):
         }
         objects["/api/v1/namespaces/talos/services/talos"] = self.service
 
+    def test_explicit_placement_matches_the_workload(self):
+        values = self.app["spec"]["sources"][0]["helm"]["valuesObject"]
+        values["nodeSelector"] = {"homelab.io/role": "worker",
+                                  "homelab.node-restriction.kubernetes.io/secrets-ready": "true"}
+        self.config = reporter.Config.from_env(dict(ENV, GITOPS_APPLICATION="talos",
+                                                    GITOPS_HELM_VALUES=json.dumps(values)))
+        self.assertEqual(self.run_report(), "success")
+
     def test_private_check_matches_exact_release_and_redacts_settings(self):
         self.assertEqual(self.run_report(), "success")
         [check] = self.github.runs
@@ -780,6 +791,9 @@ class TalosReporterTest(ReporterFixture):
             lambda: self.result["sources"][0]["helm"].update(valuesObject={}),
             lambda: self.result["revisions"].reverse(),
             lambda: self.pod["spec"].update(serviceAccountName="default"),
+            lambda: self.pod["spec"].pop("nodeSelector"),
+            lambda: self.rs["spec"]["template"]["spec"]["nodeSelector"].pop("homelab.io/role"),
+            lambda: self.deployment["spec"]["template"]["spec"]["nodeSelector"].update({"kubernetes.io/arch": "arm64"}),
             lambda: self.pod["spec"]["containers"][0].pop("readinessProbe"),
             lambda: self.pod["spec"]["containers"][0]["readinessProbe"]["httpGet"].update(path="/livez"),
             lambda: self.pod["spec"]["containers"][0]["readinessProbe"]["httpGet"].update(host="other"),

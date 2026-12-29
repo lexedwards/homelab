@@ -130,6 +130,7 @@
 #   image_repository       =
 #   database_host          =
 #   otlp_endpoint          =
+#   legacy_placement       = false
 #   installation_ids       = []
 #   suspend                = true
 # }

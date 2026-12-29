@@ -32,6 +32,10 @@ from urllib.parse import urlencode
 SAMPLE = "argo-cd-sample"
 TRACKING = "argocd.argoproj.io/tracking-id"
 REVISION = "deployment.kubernetes.io/revision"
+TALOS_WORKERS = {
+    "homelab.io/role": "worker",
+    "homelab.node-restriction.kubernetes.io/secrets-ready": "true",
+}
 RELEASE_REF = "refs/heads/release-pins"
 SERVICE_ACCOUNT = Path("/var/run/secrets/kubernetes.io/serviceaccount")
 DIGEST = r"sha256:[0-9a-f]{64}"
@@ -110,7 +114,9 @@ class Config:
         name = env.get("GITOPS_APPLICATION", SAMPLE)
         if name == "talos":
             values = json.loads(env["GITOPS_HELM_VALUES"])
-            if not isinstance(values, dict) or set(values) != {"databaseHost", "installationIds", "otlpEndpoint"}:
+            if not isinstance(values, dict) or set(values) - {"nodeSelector"} != {"databaseHost", "installationIds", "otlpEndpoint"}:
+                raise ValueError
+            if "nodeSelector" in values and values["nodeSelector"] != TALOS_WORKERS:
                 raise ValueError
             endpoint = values["otlpEndpoint"]
             if not (matches(r"http://[a-z0-9.-]{1,253}:4318", endpoint)
@@ -258,6 +264,7 @@ def controller(meta, api_version, kind):
 
 
 def talos_runtime(config, spec, container):
+    require(spec["nodeSelector"] == {**TALOS_WORKERS, "kubernetes.io/arch": "amd64", "kubernetes.io/os": "linux"})
     require(spec["serviceAccountName"] == "talos-runtime" and spec["automountServiceAccountToken"] is False
             and not container.get("command") and not container.get("args") and not container.get("envFrom"))
     [port] = container["ports"]
