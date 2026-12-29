@@ -16,6 +16,11 @@ if [[ ${1:-} != --inside ]]; then
       jq -erj fromjson > "$work/$scope.hcl"
   done
   cmp "$root/administrator.hcl" "$work/default.hcl"
+  printf '%s\n' 'jsonencode(nonsensitive(local.database_policy))' | \
+    tofu -chdir="$root" console -state="$work/console.tfstate" \
+    -var='openbao_address=https://localhost:18200' \
+    -var='database_enrollment={service="receiver",host="localhost"}' | \
+    jq -erj fromjson > "$work/enroll.hcl"
   install -m 755 "$BAO_BINARY" "$work/bao"
   install -m 755 "${BASH_SOURCE[0]}" "$work/check-identity-metadata-access.sh"
   sandbox=(bwrap)
@@ -64,6 +69,43 @@ for endpoint in creds static-creds rotate-role rotate-root reset; do
   [[ $(bao token capabilities "$operator" "database/$endpoint/fixture") == deny ]]
 done
 echo 'Database inventory is list-only; connection details, role definitions, credentials and rotation remain denied.'
+bao policy write fixture-enroll /tmp/input/enroll.hcl >/dev/null
+child=$(BAO_TOKEN="$operator" bao token create -policy=fixture-enroll -no-default-policy \
+  -ttl=900s -explicit-max-ttl=900s -renewable=false -field=token)
+BAO_TOKEN="$child" bao token lookup -format=json | jq -e '
+  .data.policies == ["fixture-enroll"] and .data.renewable == false and
+  .data.orphan == false and .data.explicit_max_ttl == 900 and .data.ttl <= 900' >/dev/null
+for path in config/fixture static-roles/fixture roles/receiver creds/receiver static-creds/receiver \
+  rotate-root/fixture rotate-role/fixture reset/receiver; do
+  [[ $(bao token capabilities "$child" "database/$path") == deny ]]
+done
+for path in rotate-role rotate-root; do
+  [[ $(bao token capabilities "$child" "database/$path/receiver") == update ]]
+done
+check_write() {
+  local expected=$1 path=$2
+  shift 2
+  if BAO_TOKEN="$child" bao write "database/$path/receiver" "$@" > /tmp/fixture/result 2>&1; then
+    echo "Unexpected database write success" >&2
+    exit 1
+  fi
+  grep -Fq "$expected" /tmp/fixture/result || { cat /tmp/fixture/result >&2; exit 1; }
+}
+connection=(plugin_name=postgresql-database-plugin username=openbao_receiver password=synthetic
+  password_authentication=scram-sha-256 allowed_roles=receiver
+  'connection_url=postgresql://{{username}}:{{password}}@localhost:5432/postgres?sslmode=verify-full')
+check_write 'connection refused' config "${connection[@]}"
+check_write 'Code: 403' config "${connection[@]}" verify_connection=false
+check_write 'Code: 403' config "${connection[@]/allowed_roles=receiver/allowed_roles=fixture}"
+check_write 'Code: 403' config "${connection[@]:0:5}" connection_url=postgresql://localhost/postgres
+bao write database/config/receiver "${connection[@]}" verify_connection=false >/dev/null
+role=(db_name=receiver username=receiver rotation_period=24h)
+check_write 'connection refused' static-roles "${role[@]}"
+check_write 'Code: 403' static-roles "${role[@]/db_name=receiver/db_name=fixture}"
+check_write 'Code: 403' static-roles "${role[@]/username=receiver/username=fixture}"
+check_write 'Code: 403' static-roles "${role[@]}" rotation_statements=unexpected
+BAO_TOKEN="$child" bao token revoke -self >/dev/null
+echo 'Isolated enrollment token verified; cross-service changes and credential access denied.'
 deny() {
   if BAO_TOKEN="$operator" bao "$@" > /tmp/fixture/denied-result 2>&1; then
     printf '%s\n' 'Expected metadata/value denial was not enforced.' >&2

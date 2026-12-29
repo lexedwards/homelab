@@ -109,6 +109,53 @@ Stop if a name is in use or a request is denied. Confirm the mount and
 permissions before treating an empty list as evidence of an unused name.
 The disposable `identity-metadata-check` also verifies these boundaries.
 
+### Delegate one PostgreSQL enrollment
+
+Leave `database_enrollment` null outside an approved window. To prepare
+one service, set `service` to its PostgreSQL login and `host` to the
+verified certificate hostname in protected inputs. Confirm the connection,
+static role and `database-<service>-enroll` policy names are unused.
+Check the plugin login and grants with the database operator first.
+
+Review the saved plan. Expect one separate policy and no change to the
+administrator. Applying it issues no token and changes no password.
+Never attach this policy to a standing login. It permits changes to an
+existing connection and static role as well as first enrollment.
+
+After separate authorization, the trusted administrator can issue a
+nonrenewable child for that policy alone. Keep the token in a protected
+session. With tracing disabled, capture the result rather than displaying it:
+
+```bash
+child=$(bao token create -policy="database-${service}-enroll" \
+  -no-default-policy -renewable=false -ttl=900s -explicit-max-ttl=900s -field=token)
+```
+
+Stop on issuance failure. With `BAO_TOKEN="$child"`, check `bao token lookup`
+privately. Require just the enrollment policy, no orphan or renewal, an
+explicit maximum of 900 seconds and a positive TTL no greater than that.
+Use that child for the approved enrollment only. Submit secrets over
+protected stdin, never as command arguments. The permitted requests are:
+
+- `database/config/<service>`: supply `plugin_name=postgresql-database-plugin`,
+  `username=openbao_<service>`, `password`, `allowed_roles=<service>` as a
+  single string, `password_authentication=scram-sha-256` and `connection_url`
+  exactly `postgresql://{{username}}:{{password}}@<host>:5432/postgres?sslmode=verify-full`.
+  Leave connection verification enabled.
+- `database/rotate-root/<service>`: retire the temporary plugin password.
+- `database/static-roles/<service>`: supply `db_name` and `username` equal
+  to the service and the approved `rotation_period`. Creation changes the
+  application password immediately.
+- `database/rotate-role/<service>`: rotate the application password only
+  during an approved rotation exercise.
+
+The child cannot read credentials, delete configuration or issue tokens.
+Treat rotation as disruptive. If a write has an uncertain outcome, stop
+and reconcile with the database owner before retrying. Revoke the child
+with `BAO_TOKEN="$child" bao token revoke -self`, then `unset child`.
+Restore the null input and review a plan to remove just the temporary
+policy. Removing the policy does not undo database changes.
+
 ### Exact identity-metadata management
 
 `identity_metadata_paths` defaults to an empty set and leaves the base policy

@@ -5,8 +5,9 @@ init:
 	$(TOFU) init
 
 validate:
-	$(TOFU) fmt -check
+	$(TOFU) fmt -check -recursive
 	$(TOFU) validate
+	$(TOFU) test
 	bash -n scripts/check-identity-metadata-access.sh
 
 identity-metadata-check:
