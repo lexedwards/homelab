@@ -134,6 +134,13 @@ Before installing packages, cloud-init writes:
   encoding, and the `C.UTF-8` locale.
 
 After installation it writes the server, firewall, and backup configuration.
+On new VMs, cloud-init reloads nftables before enabling certificate timers.
+Package installation can start nftables before the rules are on disk.
+If the reload fails, cloud-init stops before enabling those timers.
+Before TLS enrollment, verify `sudo nft list table inet postgresql` shows
+the approved clients and a final drop for other PostgreSQL traffic.
+An active unit alone does not confirm that the rules loaded.
+
 An inactive PostgreSQL cluster before TLS enrollment is expected. PostgreSQL
 also requires nftables to start. Cloud-init starts Debian's static QEMU guest
 agent unit explicitly after package installation so Proxmox can read the DHCP

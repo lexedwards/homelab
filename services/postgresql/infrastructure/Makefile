@@ -11,6 +11,7 @@ validate:
 	$(TOFU) validate
 	bash -n scripts/deploy-certificate.sh
 	python3 -B scripts/backup-age.py --help >/dev/null
+	python3 -B scripts/check-firewall.py
 
 validate-telemetry:
 	$(ALLOY) fmt --test config/postgresql.alloy

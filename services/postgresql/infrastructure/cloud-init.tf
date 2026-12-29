@@ -175,6 +175,9 @@ locals {
       ["systemctl", "daemon-reload"],
       ["systemctl", "start", "mnt-pgbackrest.automount"],
       ["systemctl", "enable", "--now", "nftables.service"],
+      ], var.retain_pre_talos_bootstrap ? [] : [
+      "systemctl reload nftables.service || exit 1",
+      ], [
       ["systemctl", "enable", "--now", "postgresql-certificate-expiry.timer", "postgresql-certificate-reconcile.timer"],
       ["systemctl", "start", "qemu-guest-agent.service"],
       ], var.retain_pre_talos_bootstrap ? [["systemctl", "enable", "postgresql-telemetry-role.service"]] : [], [
