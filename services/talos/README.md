@@ -78,7 +78,9 @@ approved apply, use `observer_enrollment` to write one complete record:
 | `ca_pem` | `ca.pem` |
 | `pgpass` | `pgpass` |
 
-Use a dedicated Checks App and separate evidence signing key. Supply only
+Use the delivery App with a Checks-only token for the private repository.
+Protect its key as a delivery administrator credential. Keep the observer's
+evidence signing key independent of the App and the release signer. Supply only
 the exact observer login in libpq password-file format. The CSI files are
 read-only but group and world readable inside the mount. The private
 workload must copy `pgpass` to a private memory-backed file with mode

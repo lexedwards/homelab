@@ -117,9 +117,12 @@ recovery. Inspect the branch after an uncertain write before retrying.
 ### Prepare the Talos reporter
 
 Enable the Talos destination and verify the CSI platform first. Under
-separate approval, install a dedicated Checks-write GitHub App only on
-the private delivery repository. Give it no Contents write permission.
-Use a separate App and installation from the sample. Use a dedicated
+separate approval, configure the delivery GitHub App. The reporter
+requests a Checks-write token for the delivery repository alone and
+rejects extra permissions. A holder of the App key can still request
+all installation permissions. Treat the reporter and anyone who can
+change its workload as trusted delivery administrators.
+Keep the public sample isolated from this installation. Use a dedicated
 OpenBao record distinct from the sample and Gateway DNS credential.
 OpenBao grants access to the entire record, even for a single CSI field.
 
