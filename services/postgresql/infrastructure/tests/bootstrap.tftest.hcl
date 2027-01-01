@@ -28,23 +28,24 @@ variables {
 
 run "existing_guest_keeps_its_original_bootstrap" {
   command = plan
-  plan_options { target = [data.cloudinit_config.postgresql] }
+  plan_options { target = [proxmox_virtual_environment_file.cloud_init] }
   variables {
     retain_pre_talos_bootstrap = true
   }
 
   # Rendered by commit 7d95d3a from the variables above, not by this code.
   assert {
-    condition     = nonsensitive(sha256(lookup(data.cloudinit_config.postgresql, "rendered", ""))) == "c3e2cdde644db60ac10c297f263fb3739556f9293a700df2adc40f4d1e99f1ba"
+    condition     = nonsensitive(sha256(lookup(one(proxmox_virtual_environment_file.cloud_init.source_raw), "data", ""))) == "c3e2cdde644db60ac10c297f263fb3739556f9293a700df2adc40f4d1e99f1ba"
     error_message = "The pre-Talos bootstrap changed, which replaces the existing VM. Gate the change on retain_pre_talos_bootstrap; do not update this hash."
   }
 }
 
-run "new_guest_bootstrap_contains_no_application_enrollment" {
+run "new_guest_bootstrap_has_no_sql_files_or_network_access" {
   command = plan
-  plan_options { target = [data.cloudinit_config.postgresql] }
+  plan_options { target = [proxmox_virtual_environment_file.cloud_init] }
   variables {
-    retain_pre_talos_bootstrap = false
+    # Null selects the declared default, even when local tfvars override it.
+    retain_pre_talos_bootstrap = null
   }
 
   assert {
@@ -55,11 +56,15 @@ run "new_guest_bootstrap_contains_no_application_enrollment" {
   }
 
   assert {
-    condition = nonsensitive(alltrue([
+    condition = nonsensitive(join("\n", [
       for line in split("\n", one([
         for item in local.cloud_config.write_files : item.content if endswith(item.path, "/pg_hba.conf")
-      ])) : trimspace(line) == "" || startswith(line, "#") || startswith(line, "local ") || endswith(line, " reject")
-    ]))
-    error_message = "Bootstrap must not grant network access. Add network clients through runtime/access.py."
+      ])) : join(" ", regexall("\\S+", line)) if can(regex("^\\s*[^#\\s]", line))
+      ])) == join("\n", [
+      "local all postgres peer",
+      "local all all reject",
+      "host all all all reject",
+    ])
+    error_message = "Bootstrap must allow only local peer recovery. Add network clients through runtime/access.py."
   }
 }
