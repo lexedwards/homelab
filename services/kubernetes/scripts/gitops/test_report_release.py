@@ -158,12 +158,14 @@ class GitHub:
         self.runs = []
         self.requests = []
         self.tokens = []
+        self.grant = {"token": "secret-installation-token", "permissions": {"checks": "write", "metadata": "read"},
+                      "repositories": [{"full_name": REPO}]}
 
     def __call__(self, method, path, token, body=None, expected=200):
         self.requests.append((method, path, body))
         self.tokens.append(token)
         if path == "/app/installations/456/access_tokens":
-            return {"token": "secret-installation-token"}
+            return self.grant
         if path == "/installation/token":
             return None
         if path.startswith(f"/repos/{REPO}/commits/{RELEASE_SHA}/check-runs?"):
@@ -203,6 +205,17 @@ class ReporterFixture(unittest.TestCase):
 
 
 class ReporterTest(ReporterFixture):
+    def test_broad_or_wrong_grants_are_revoked_before_use(self):
+        for change in ({"permissions": {"checks": "write", "contents": "write"}},
+                       {"repositories": [{"full_name": "other/homelab"}]},
+                       {"repositories": [{"full_name": REPO}, {"full_name": "example/other"}]}):
+            with self.subTest(change=change), patch.dict(self.github.grant, change):
+                self.github.requests.clear()
+                with self.assertRaises(reporter.DependencyError):
+                    self.run_report()
+                self.assertEqual([r[0] for r in self.github.requests], ["POST", "DELETE"])
+                self.assertEqual(self.github.requests[-1][1], "/installation/token")
+
     def test_healthy_rollout_publishes_the_exact_commit_using_only_scoped_checks(self):
         self.assertEqual("success", self.run_report())
         [run] = self.github.runs

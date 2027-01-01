@@ -663,9 +663,14 @@ def run(config, kube, github, sign):
         return "inconclusive"
 
     repo = config.github_repository.split("/")[1]
-    token = github("POST", f"/app/installations/{config.installation_id}/access_tokens", sign(config),
-                   {"repositories": [repo], "permissions": {"checks": "write"}}, expected=201)["token"]
+    permissions = {"checks": "write"}
+    grant = github("POST", f"/app/installations/{config.installation_id}/access_tokens", sign(config),
+                   {"repositories": [repo], "permissions": permissions}, expected=201)
+    token = grant["token"]
     try:
+        if (grant.get("permissions") not in (permissions, permissions | {"metadata": "read"})
+                or [item["full_name"] for item in grant.get("repositories", [])] != [config.github_repository]):
+            raise DependencyError
         return publish(config, kube, github, token, release)
     finally:
         github("DELETE", "/installation/token", token, expected=204)
