@@ -48,6 +48,13 @@ repositories, dependencies, static configuration and systemd units/timers/drop-i
 Changing cloud-init does not update an existing guest. Keep first boot, controlled
 maintenance and replacement separate; never reprovision initialized data.
 
+When changing an existing service, verify whether the change affects initial
+provisioning, replacement-sensitive resources or durable storage. Exercise the
+existing-instance upgrade path separately from fresh provisioning. Use synthetic
+inputs and isolated checks where possible. If provider behavior requires an
+authorized live plan, report the remaining verification gap before integration.
+Treat unexpected replacement or destruction as a blocker.
+
 ## Secret Handling
 
 OpenBao is the secret provider. Secrets must never enter Git, OpenTofu state/plans,
